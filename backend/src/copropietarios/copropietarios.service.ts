@@ -12,10 +12,10 @@ import { ActualizarCopropietarioDto } from './dto/actualizar-copropietarios.dto.
 import { Prisma } from '../generated/prisma/client.js';
 import { cifrarCi, cifrarEmail, cifrarTelefono, descifrar, descifrarUsuario } from '../lib/cifrado.js';
 import {
+  cerrarOcupacion,
   cerrarOcupaciones,
   codigoDepartamento,
   departamentoValido,
-  ocupacionActiva,
   ocuparDepartamento,
   validarSinOtroConRol,
 } from '../ocupaciones/asignacion.js';
@@ -204,23 +204,36 @@ export class CopropietariosService {
       }
     }
 
-    // Cambio de departamento (si es el mismo, no se toca la ocupación)
-    const actual = await ocupacionActiva(this.prisma, id);
+    // Cambio de departamento: un copropietario puede tener varios, así que solo se
+    // reemplaza uno (si el nuevo ya es suyo, no se toca nada)
+    const activas = await this.prisma.departamento_usuario.findMany({
+      where: { id_usuario: id, estatus: true },
+      orderBy: { fecha_ocupacion: 'desc' },
+    });
     const nuevoDepto =
       data.id_departamento !== undefined &&
-      BigInt(data.id_departamento) !== actual?.id_departamento
+      !activas.some((o) => o.id_departamento === BigInt(data.id_departamento!))
         ? BigInt(data.id_departamento)
         : null;
+    // El que se reemplaza: el indicado por el front o, si no viene, el más reciente
+    const reemplazada = nuevoDepto
+      ? (activas.find(
+          (o) =>
+            data.id_departamento_anterior !== undefined &&
+            o.id_departamento === BigInt(data.id_departamento_anterior),
+        ) ?? activas[0])
+      : undefined;
     if (nuevoDepto) {
       await this.validarDepartamento(nuevoDepto, id);
     }
 
     const actualizado = await this.prisma.conUsuario(adminId, async (tx) => {
-      // Al darlo de baja (o moverlo) se cierra su ocupación y se conserva el historial
-      if (data.estatus === false || nuevoDepto) {
+      // Al darlo de baja se cierran todas sus ocupaciones (el historial se conserva)
+      if (data.estatus === false) {
         await cerrarOcupaciones(tx, id);
-      }
-      if (nuevoDepto && data.estatus !== false) {
+      } else if (nuevoDepto) {
+        // Al moverlo solo se cierra el departamento reemplazado; los demás siguen siendo suyos
+        if (reemplazada) await cerrarOcupacion(tx, reemplazada);
         await ocuparDepartamento(tx, id, nuevoDepto, aFecha(hoyISO()));
       }
 

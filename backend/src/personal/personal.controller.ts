@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { PersonalService } from './personal.service.js';
+import { SueldosService } from './sueldos.service.js';
 import { CrearPersonalDto } from './dto/crear-personal.dto.js';
 import { RegistrarPagoDto } from './dto/registrar-pago.dto.js';
 import { ConsultarPagosDto } from './dto/consultar-pagos.dto.js';
@@ -25,7 +26,10 @@ import { Roles } from '../auth/roles.decorator.js';
 @Controller('personal')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class PersonalController {
-  constructor(private personalService: PersonalService) {}
+  constructor(
+    private personalService: PersonalService,
+    private sueldos: SueldosService,
+  ) {}
 
   @Get()
   @Roles('ADMINISTRADOR')
@@ -56,7 +60,36 @@ export class PersonalController {
     return this.personalService.listarPagos(filtros);
   }
 
-  /** multipart/form-data: id_personal, tipo_pago, monto, fecha, metodo, referencia?, comprobante (archivo) */
+  // ---------------- Sueldos (se generan cada mes, como las expensas) ----------------
+
+  /** Día y mes del reloj, si el mes ya se generó y los sueldos pendientes con sus descuentos. */
+  @Get('sueldos')
+  @Roles('ADMINISTRADOR')
+  estadoSueldos() {
+    return this.sueldos.estado();
+  }
+
+  /** Genera los sueldos del mes actual para los empleados activos que no lo tengan. */
+  @Post('sueldos/generar')
+  @Roles('ADMINISTRADOR')
+  generarSueldos(@CurrentUser('id') idUsuario: string) {
+    return this.sueldos.generar(idUsuario);
+  }
+
+  /** multipart/form-data: metodo, comprobante (archivo). El monto es fijo (salario − anticipos). */
+  @Post('sueldos/:id/pagar')
+  @Roles('ADMINISTRADOR')
+  @UseInterceptors(FileInterceptor('comprobante'))
+  pagarSueldo(
+    @Param('id', ParseIntPipe) id: number,
+    @Body('metodo') metodo: string | undefined,
+    @UploadedFile() archivo: Express.Multer.File | undefined,
+    @CurrentUser('id') idUsuario: string,
+  ) {
+    return this.sueldos.pagar(BigInt(id), metodo, archivo, idUsuario);
+  }
+
+  /** Pago anticipado. multipart/form-data: id_personal, tipo_pago=Anticipo, monto, metodo, referencia?, comprobante */
   @Post('pagos')
   @Roles('ADMINISTRADOR')
   @UseInterceptors(FileInterceptor('comprobante'))

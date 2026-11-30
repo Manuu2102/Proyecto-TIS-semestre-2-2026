@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MUTED, bs, cargarQrApi, enviarComprobanteApi, type PagoAbierto } from "../lib/mi-cuenta";
+import { MUTED, bs, cargarQrApi, enviarComprobanteVariasApi, type PagoAbierto } from "../lib/mi-cuenta";
 
 // El backend todavía no guarda el método en la petición: solo se usa para mostrar el QR
 type Metodo = "qr" | "transferencia";
@@ -19,9 +19,11 @@ const FILA_RESUMEN = {
   color: "#6F6762",
 } as const;
 
+const FILA_EXTRA = { ...FILA_RESUMEN, padding: "6px 0 6px 12px", fontSize: 12, borderLeft: "2px solid #FFD8C6" } as const;
+
 /**
- * Modal de pago: resumen, método y foto del comprobante.
- * Montarlo con `key={pago.idDeuda}` para que empiece limpio cada vez.
+ * Modal de pago: todo en uno (expensa, extras con su concepto y mora), método y foto
+ * del comprobante. Montarlo con `key={pago.idsDeudas.join()}` para que empiece limpio.
  */
 export function PagarDeudaModal({
   pago,
@@ -42,7 +44,11 @@ export function PagarDeudaModal({
   const [errorEnvio, setErrorEnvio] = useState("");
 
   const bloqueado = Boolean(pago.bloqueo);
-  const neto = Math.max(pago.monto + pago.mora - saldoFavor, 0);
+  const expensas = pago.lineas.filter((l) => !l.esExtra);
+  const extras = pago.lineas.filter((l) => l.esExtra);
+  const totalExtras = extras.reduce((s, l) => s + l.monto, 0);
+  const subtotal = pago.lineas.reduce((s, l) => s + l.monto, 0);
+  const neto = Math.max(subtotal + pago.mora - saldoFavor, 0);
 
   // El QR se pide al abrir y se libera al cerrar
   useEffect(() => {
@@ -76,7 +82,8 @@ export function PagarDeudaModal({
     setEnviando(true);
     setErrorEnvio("");
     try {
-      await enviarComprobanteApi(pago.idDeuda, foto);
+      // Un solo comprobante cubre la expensa y todos los extras que se pagan con ella
+      await enviarComprobanteVariasApi(pago.idsDeudas, foto);
       onEnviado(`Comprobante de ${pago.nombre} enviado. El administrador lo revisará.`);
     } catch (e) {
       setErrorEnvio(e instanceof Error ? e.message : "No se pudo enviar el comprobante.");
@@ -92,13 +99,31 @@ export function PagarDeudaModal({
 
         {/* Resumen del monto */}
         <div style={{ border: "1px solid #EFE7E1", borderRadius: 10, padding: "6px 16px" }}>
-          <div style={FILA_RESUMEN}>
-            <span>{pago.etiquetaMonto}</span>
-            <strong className="money">{bs(pago.monto)}</strong>
-          </div>
+          {expensas.map((l) => (
+            <div key={l.concepto} style={FILA_RESUMEN}>
+              <span>{l.concepto}</span>
+              <strong className="money">{bs(l.monto)}</strong>
+            </div>
+          ))}
+
+          {extras.length > 0 && (
+            <div style={{ padding: "6px 0 8px" }}>
+              <div style={{ ...FILA_RESUMEN, padding: "4px 0 6px" }}>
+                <span>Extras ({extras.length})</span>
+                <strong className="money">{bs(totalExtras)}</strong>
+              </div>
+              {extras.map((l, i) => (
+                <div key={`${l.concepto}-${i}`} style={FILA_EXTRA}>
+                  <span>{l.concepto}</span>
+                  <span className="money">{bs(l.monto)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div style={FILA_RESUMEN}>
             <span>
-              Saldo de mora <small style={{ fontSize: 10 }}>(se aplica si no pagas a tiempo)</small>
+              Mora <small style={{ fontSize: 10 }}>(se aplica si no pagas a tiempo)</small>
             </span>
             <strong className="money">{bs(pago.mora)}</strong>
           </div>

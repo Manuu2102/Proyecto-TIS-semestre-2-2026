@@ -48,10 +48,18 @@ export class ActualizarCopropietarioDto {
   @IsBoolean()
   estatus?: boolean;
 
-  // Cambia el departamento asignado (cierra la ocupación anterior)
+  // Cambia el departamento asignado (cierra solo la ocupación reemplazada)
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
   id_departamento?: number;
+
+  // Departamento que se reemplaza; si no viene, se reemplaza el más reciente.
+  // Sus demás departamentos no se tocan.
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  id_departamento_anterior?: number;
 }

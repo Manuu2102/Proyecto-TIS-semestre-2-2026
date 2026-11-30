@@ -17,7 +17,6 @@ import {
   departamentoValido,
   ocupacionActiva,
   ocuparDepartamento,
-  validarSinOtroConRol,
 } from '../ocupaciones/asignacion.js';
 // Fechas del día en hora de Bolivia (new Date() da el día UTC: después de las 20:00 ya es mañana)
 import { aFecha, hoyISO } from '../lib/formato.js';
@@ -32,18 +31,11 @@ export class InquilinosService {
   ) {}
 
   /**
-   * El departamento debe existir y no tener otro inquilino activo. Puede estar
-   * "ocupado" por su copropietario: el inquilino es quien vive ahí.
+   * El departamento debe existir. Puede tener varios inquilinos a la vez y estar
+   * "ocupado" por su copropietario: los inquilinos son quienes viven ahí.
    */
-  private async validarDepartamento(idDepartamento: bigint, excluirUsuario?: string) {
+  private async validarDepartamento(idDepartamento: bigint) {
     await departamentoValido(this.prisma, idDepartamento);
-    await validarSinOtroConRol(
-      this.prisma,
-      idDepartamento,
-      this.ID_ROL_INQUILINO,
-      'El departamento seleccionado ya tiene un inquilino activo.',
-      excluirUsuario,
-    );
   }
 
   private async buscarInquilino(id: string) {
@@ -173,7 +165,7 @@ export class InquilinosService {
         ? BigInt(data.id_departamento)
         : null;
     if (nuevoDepto) {
-      await this.validarDepartamento(nuevoDepto, id);
+      await this.validarDepartamento(nuevoDepto);
     }
 
     // Supabase Auth guarda el email sin cifrar: lo necesita para el login

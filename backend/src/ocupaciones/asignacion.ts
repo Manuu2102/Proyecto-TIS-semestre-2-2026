@@ -95,7 +95,7 @@ export async function departamentoValido(
 
 /**
  * Lanza 400 si el departamento ya tiene otro ocupante activo con ese rol
- * (un solo copropietario y un solo inquilino por departamento).
+ * (se usa para que haya un solo copropietario por departamento; inquilinos puede haber varios).
  */
 export async function validarSinOtroConRol(
   db: Prisma.TransactionClient,

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -82,6 +83,25 @@ export class PeticionesController {
   @Get('mi-saldo')
   miSaldo(@CurrentUser('id') idUsuario: string) {
     return this.expensas.saldoFavorDeUsuario(idUsuario);
+  }
+
+  /**
+   * Un comprobante para varias deudas a la vez (multipart: "foto" y "ids" separados por
+   * comas). Va antes de 'deudas/:id/comprobante'.
+   */
+  @Post('deudas/comprobante')
+  @UseInterceptors(subida('foto'))
+  enviarComprobanteVarias(
+    @Body('ids') ids: string | undefined,
+    @UploadedFile() archivo: Express.Multer.File | undefined,
+    @CurrentUser('id') idUsuario: string,
+  ) {
+    const lista = String(ids ?? '')
+      .split(',')
+      .map((x) => Number(x.trim()))
+      .filter((x) => Number.isInteger(x) && x > 0);
+    if (lista.length === 0) throw new BadRequestException('Indica qué deudas pagas');
+    return this.peticiones.crearVarias(lista, archivo, idUsuario);
   }
 
   /** Envía la foto del comprobante de una deuda (multipart, campo "foto"). */

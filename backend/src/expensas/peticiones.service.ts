@@ -186,6 +186,75 @@ export class PeticionesService {
     }
   }
 
+  /**
+   * Un mismo comprobante para varias deudas (la expensa con sus extras y los extras que
+   * se cobran aparte): crea una petición por deuda, todas o ninguna.
+   */
+  async crearVarias(ids: number[], archivo: Express.Multer.File | undefined, idUsuario: string) {
+    const unicos = [...new Set(ids)];
+    if (unicos.length === 0) throw new BadRequestException('Indica qué deudas pagas');
+    if (unicos.length === 1) return [await this.crear(unicos[0], archivo, idUsuario)];
+
+    const foto = validarImagen(archivo, 'foto');
+    const pagos = await this.prisma.pago_expensa.findMany({
+      where: { id: { in: unicos.map((id) => BigInt(id)) } },
+      select: { id: true, id_departamento: true, id_estado: true },
+    });
+    if (pagos.length !== unicos.length) throw new NotFoundException('Alguna de las deudas no existe');
+
+    const ocupa = await this.prisma.departamento_usuario.findMany({
+      where: {
+        id_usuario: idUsuario,
+        estatus: true,
+        id_departamento: { in: [...new Set(pagos.map((p) => p.id_departamento))] },
+      },
+      select: { id_departamento: true },
+    });
+    const suyos = new Set(ocupa.map((o) => o.id_departamento));
+    if (pagos.some((p) => !suyos.has(p.id_departamento))) {
+      throw new ForbiddenException('Alguna de las deudas no es de tu departamento');
+    }
+    if (pagos.some((p) => p.id_estado === ESTADO_EN_REVISION)) {
+      throw new ConflictException('Alguna de las deudas ya tiene un comprobante en revisión');
+    }
+
+    try {
+      const peticiones = await this.prisma.$transaction(async (tx) => {
+        await usuarioEnTransaccion(tx, idUsuario);
+        const creadas = [];
+        for (const pago of pagos) {
+          // Solo pendientes y vencidas: si alguna se pagó o la tomó otra petición, se cancela todo
+          const { count } = await tx.pago_expensa.updateMany({
+            where: { id: pago.id, id_estado: { in: [ESTADO_PENDIENTE, ESTADO_VENCIDA] } },
+            data: { id_estado: ESTADO_EN_REVISION },
+          });
+          if (count === 0) {
+            throw new ConflictException('Alguna de las deudas ya está pagada o tiene un comprobante en revisión');
+          }
+          creadas.push(
+            await tx.peticion_pago.create({
+              data: {
+                id_pago_expensa: pago.id,
+                id_usuario: idUsuario,
+                foto: Buffer.from(foto.buffer),
+                foto_mime: foto.mimetype,
+                foto_peso: BigInt(foto.size),
+              },
+              select: SELECT_PETICION,
+            }),
+          );
+        }
+        return creadas;
+      });
+      return this.formatearVarias(peticiones);
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw new ConflictException('Alguna de las deudas ya tiene un comprobante en revisión');
+      }
+      throw e;
+    }
+  }
+
   /** Peticiones de todos los departamentos (admin), de la más nueva a la más antigua. */
   async listar(filtros: ListarPeticionesDto) {
     const peticiones = await this.prisma.peticion_pago.findMany({

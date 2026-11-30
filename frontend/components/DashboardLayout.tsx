@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BellIcon, BuildingIcon, ChevronIcon, FileIcon, HomeIcon, LayoutIcon, LockIcon, MenuIcon, ShieldIcon, UsersIcon, WalletIcon, WrenchIcon } from "./Icons";
+import { BellIcon, BuildingIcon, FileIcon, HomeIcon, LayoutIcon, LockIcon, MenuIcon, ShieldIcon, UsersIcon, WalletIcon, WrenchIcon } from "./Icons";
 import { supabase } from "@/lib/supabase";
 import { irAlLoginPorExpiracion, vencimientoToken } from "@/lib/api";
 
@@ -20,7 +20,7 @@ type NavigationSection = {
 };
 
 const adminSections: NavigationSection[] = [
-  { title: "Principal", items: [{ key: "dashboard", label: "Dashboard", href: "/dashboard", icon: LayoutIcon }] },
+  { title: "Principal", items: [{ key: "dashboard", label: "Home", href: "/dashboard", icon: LayoutIcon }] },
   { title: "Administración", items: [
     { key: "copropietarios", label: "Copropietarios", href: "/copropietarios", icon: UsersIcon },
     { key: "inquilinos", label: "Inquilinos", href: "/inquilinos", icon: HomeIcon },
@@ -37,6 +37,7 @@ const adminSections: NavigationSection[] = [
     { key: "finanzas", label: "Resumen financiero", href: "/finanzas", icon: WalletIcon },
     { key: "expensas", label: "Expensas", href: "/expensas", icon: WalletIcon },
     { key: "pagos", label: "Pagos y mora", href: "/pagos", icon: WalletIcon },
+    { key: "historial-pagos", label: "Historial de pagos", href: "/historial-pagos", icon: WalletIcon },
     { key: "peticiones-pago", label: "Peticiones de pago", href: "/peticiones-pago", icon: WalletIcon },
     { key: "estado-cuenta", label: "Estado de cuenta", href: "/estado-cuenta", icon: WalletIcon },
     { key: "ingresos-egresos", label: "Ingresos y egresos", href: "/ingresos-egresos", icon: WalletIcon },
@@ -61,14 +62,13 @@ const ownerSections: NavigationSection[] = [
   { title: "Finanzas", items: [
     { key: "mis-expensas", label: "Expensas", href: "/mis-expensas", icon: WalletIcon },
     { key: "mi-estado-cuenta", label: "Estado de cuenta", href: "/mi-estado-cuenta", icon: WalletIcon },
-    { key: "mis-extras", label: "Extras", href: "/mis-extras", icon: WalletIcon },
   ] },
   { title: "Documentos", items: [{ key: "mis-documentos", label: "Documentos", href: "/mis-documentos", icon: FileIcon }] },
   { title: "Mi cuenta", items: [{ key: "mi-contrasena", label: "Cambiar contraseña", href: "/mi-contrasena", icon: LockIcon }] },
 ];
 
 const tenantSections: NavigationSection[] = [
-  { title: "Principal", items: [{ key: "dashboard", label: "Dashboard", href: "/dashboard", icon: LayoutIcon }] },
+  { title: "Principal", items: [{ key: "dashboard", label: "Home", href: "/dashboard", icon: LayoutIcon }] },
   { title: "Mi vivienda", items: [{ key: "departamentos", label: "Mi departamento", href: "/dashboard", icon: BuildingIcon }] },
   { title: "Finanzas", items: [{ key: "finanzas", label: "Expensas y finanzas", href: "/finanzas", icon: WalletIcon }] },
   { title: "Operaciones", items: [{ key: "mantenimiento", label: "Ajustes", href: "/mantenimiento", icon: WrenchIcon }] },
@@ -76,7 +76,7 @@ const tenantSections: NavigationSection[] = [
 ];
 
 const directorSections: NavigationSection[] = [
-  { title: "Principal", items: [{ key: "dashboard", label: "Dashboard", href: "/dashboard", icon: LayoutIcon }] },
+  { title: "Principal", items: [{ key: "dashboard", label: "Home", href: "/dashboard", icon: LayoutIcon }] },
   { title: "Finanzas", items: [{ key: "finanzas", label: "Expensas y finanzas", href: "/finanzas", icon: WalletIcon }] },
   { title: "Operaciones", items: [{ key: "mantenimiento", label: "Ajustes", href: "/mantenimiento", icon: WrenchIcon }] },
   { title: "Documentos", items: [{ key: "documentos", label: "Gestión documental", href: "/documentos", icon: FileIcon }] },
@@ -84,7 +84,7 @@ const directorSections: NavigationSection[] = [
 ];
 
 const consultationSections: NavigationSection[] = [
-  { title: "Principal", items: [{ key: "dashboard", label: "Dashboard", href: "/dashboard", icon: LayoutIcon }] },
+  { title: "Principal", items: [{ key: "dashboard", label: "Home", href: "/dashboard", icon: LayoutIcon }] },
   { title: "Consulta", items: [
     { key: "departamentos", label: "Departamentos", href: "/departamentos", icon: BuildingIcon },
     { key: "documentos", label: "Gestión documental", href: "/documentos", icon: FileIcon },
@@ -173,7 +173,7 @@ export function DashboardLayout({ children, active }: { children: React.ReactNod
     return <div className="auth-loading">Cerrando sesión…</div>;
   }
 
-  const currentTitle = titles[active] || "Dashboard";
+  const currentTitle = titles[active] || "Home";
   const name = session?.nombre || "Usuario";
   const roleLabel = session?.rol || "Consulta";
 
@@ -216,9 +216,6 @@ export function DashboardLayout({ children, active }: { children: React.ReactNod
               <strong>{name}</strong>
               <span>{roleLabel}</span>
             </div>
-            <button className="sidebar-logout" onClick={logout} aria-label="Cerrar sesión" title="Cerrar sesión">
-              <ChevronIcon size={15} />
-            </button>
           </div>
         </div>
       </aside>

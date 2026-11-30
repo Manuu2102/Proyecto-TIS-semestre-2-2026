@@ -418,7 +418,8 @@ td small { display:block; color:#9A918B; font-size:10px; }
 }
 @media (max-width: 1000px) {
   .sidebar-navigation { overflow-y: auto; }
-  .top-logout { display: none; }
+  /* Sigue visible (es la única forma de cerrar sesión), pero más compacto */
+  .top-logout { min-height: 34px; padding: 0 11px; font-size: 12px; }
   .dashboard-bottom { grid-template-columns: 1fr; }
 }
 @media (max-width: 700px) {
@@ -851,3 +852,144 @@ img, video, canvas, svg { max-width:100%; }
   .page-header { flex-wrap:wrap; align-items:flex-start; }
   .page-header > div:not(:first-child) { width:100%; justify-content:flex-start; }
 }
+
+/* ===== Historial de ocupantes (lista de departamentos + detalle) ===== */
+.ho-layout { display:grid; grid-template-columns:minmax(260px,340px) minmax(0,1fr); gap:20px; align-items:start; }
+.ho-side { position:sticky; top:20px; }
+.ho-side-head { display:flex; align-items:baseline; justify-content:space-between; gap:10px; padding:18px 18px 12px; }
+.ho-side-head h3 { margin:0; font-size:17px; }
+.ho-side-head span { font-size:11px; color:var(--muted); }
+.ho-search { padding:0 14px 10px; }
+.ho-search .search-box { width:100%; }
+.ho-list { display:grid; gap:4px; padding:4px 10px 12px; max-height:560px; overflow:auto; }
+.ho-item { width:100%; display:flex; align-items:center; gap:12px; padding:10px 12px; border:1px solid transparent; border-radius:12px; background:transparent; text-align:left; color:inherit; font:inherit; transition:.18s; }
+.ho-item:hover { background:#FFF8F4; }
+.ho-item.active { background:var(--secondary); border-color:var(--accent); }
+.ho-item-text strong { display:block; font-size:14px; }
+.ho-item-text small { display:block; font-size:11px; color:var(--muted); margin-top:2px; }
+.ho-floor { width:38px; height:38px; flex:none; border-radius:50%; display:grid; place-items:center; background:linear-gradient(135deg,var(--accent-strong),var(--primary)); color:#fff; font:700 14px "Manrope",sans-serif; box-shadow:0 6px 14px rgba(193,51,51,.18); }
+.ho-floor-lg { width:58px; height:58px; border-radius:16px; font-size:20px; }
+.ho-detail-head { display:flex; align-items:center; gap:16px; padding:20px 22px; border-bottom:1px solid #F0EAE5; }
+.ho-detail-head h2 { margin:0 0 8px; font-size:22px; letter-spacing:-.02em; }
+.ho-tags { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+.ho-sections { padding:6px 22px 22px; }
+.ho-section { margin-top:18px; }
+.ho-section h4 { margin:0 0 10px; font-size:11px; letter-spacing:.13em; text-transform:uppercase; color:var(--primary); }
+.ho-card { display:flex; align-items:center; gap:13px; padding:13px 15px; border:1px solid var(--border); border-radius:12px; background:#fff; margin-bottom:8px; transition:.18s; }
+.ho-card:hover { border-color:var(--accent); box-shadow:0 6px 16px rgba(61,42,34,.05); }
+.ho-card-past { background:#FBF8F5; }
+.ho-card-past .ho-avatar { background:#F1EAE4; color:#9A918B; }
+.ho-avatar { width:40px; height:40px; flex:none; border-radius:50%; display:grid; place-items:center; background:var(--secondary); color:var(--primary); font-size:13px; font-weight:800; }
+.ho-card-body { flex:1; min-width:0; }
+.ho-card-body strong { display:block; font-size:14px; }
+.ho-card-body span { display:block; font-size:12px; color:var(--muted); margin-top:2px; overflow-wrap:anywhere; }
+.ho-empty { margin:0; padding:14px 15px; border:1px dashed var(--border); border-radius:12px; font-size:12px; color:#9A918B; }
+@media (max-width:1000px) { .ho-layout { grid-template-columns:1fr; } .ho-side { position:static; } .ho-list { max-height:300px; } }
+@media (max-width:600px) { .ho-detail-head { padding:18px 16px; } .ho-sections { padding:4px 16px 18px; } .ho-card { flex-wrap:wrap; } }
+
+/* ===== Historial de pagos (usa el layout .ho-* del historial de ocupantes) ===== */
+.hp-filtros { display:grid; gap:10px; }
+.hp-chips { display:flex; gap:6px; flex-wrap:wrap; }
+.hp-chip { border:1px solid var(--border); background:#fff; color:var(--muted); border-radius:99px; padding:6px 11px; font:600 11px "Inter",sans-serif; transition:.18s; }
+.hp-chip:hover { border-color:var(--accent); color:var(--primary); }
+.hp-chip.active { background:var(--secondary); border-color:var(--accent); color:var(--primary); }
+.hp-item-text { flex:1; min-width:0; }
+.hp-item-text strong, .hp-item-text small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.hp-item-total { text-align:right; flex:none; }
+.hp-item-total b { display:block; font-size:12px; color:var(--primary); font-variant-numeric:tabular-nums; }
+.hp-item-total small { display:block; font-size:10px; color:var(--muted); margin-top:2px; }
+.hp-email { font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+.hp-resumen { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; margin-top:18px; }
+.hp-resumen > div { border:1px solid var(--border); border-radius:12px; padding:13px 14px; background:#FFF8F3; }
+.hp-resumen > div:first-child { background:var(--primary); border-color:var(--primary); }
+.hp-resumen > div:first-child span, .hp-resumen > div:first-child strong { color:#fff; }
+.hp-resumen span { display:block; font-size:11px; color:#765b50; }
+.hp-resumen strong { display:block; margin-top:5px; font:700 17px "Manrope",sans-serif; color:var(--text); font-variant-numeric:tabular-nums; }
+.hp-deptos { display:flex; flex-wrap:wrap; gap:8px; }
+.hp-depto { border:1px solid var(--border); border-radius:10px; padding:9px 12px; background:#FBF8F5; }
+.hp-depto.actual { background:var(--secondary); border-color:var(--accent); }
+.hp-depto strong { display:block; font-size:13px; }
+.hp-depto span { display:block; font-size:11px; color:var(--muted); margin-top:2px; }
+.hp-section-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:10px; }
+.hp-section-head h4 { margin:0; }
+.hp-selects { display:flex; gap:8px; flex-wrap:wrap; }
+.hp-selects select { border:1px solid var(--border); background:#fff; color:var(--text); border-radius:9px; min-height:36px; padding:0 10px; font-size:12px; outline:none; }
+.hp-selects select:focus { border-color:var(--accent-strong); box-shadow:0 0 0 3px rgba(255,120,115,.13); }
+.hp-tabla { border:1px solid var(--border); border-radius:12px; }
+.hp-concepto span { display:block; }
+.hp-concepto small { display:block; font-size:10px; color:var(--muted); margin-top:2px; }
+.hp-nota { margin:12px 0 0; font-size:11px; color:#9A918B; line-height:1.5; }
+.hp-nota a { color:var(--primary); font-weight:600; }
+@media (max-width:1250px) { .hp-resumen { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media (max-width:600px) { .hp-resumen { grid-template-columns:repeat(2,minmax(0,1fr)); } .hp-selects, .hp-selects select { width:100%; } }
+/* Historial de pagos: panel de usuarios más ancho y sin desborde horizontal */
+.hp-layout { grid-template-columns:minmax(340px,440px) minmax(0,1fr); }
+.hp-layout .ho-list { grid-template-columns:minmax(0,1fr); overflow-x:hidden; max-height:620px; }
+.hp-layout .ho-item { min-width:0; }
+.hp-select-depto { width:100%; border:1px solid var(--border); background:#fff; color:var(--text); border-radius:9px; min-height:38px; padding:0 10px; font-size:12px; outline:none; }
+.hp-select-depto:focus { border-color:var(--accent-strong); box-shadow:0 0 0 3px rgba(255,120,115,.13); }
+@media (max-width:1000px) { .hp-layout { grid-template-columns:1fr; } }
+/* Historial de pagos: pestañas Departamentos / Usuarios y estado del departamento */
+.hp-tabs { display:inline-flex; gap:4px; padding:4px; margin-bottom:18px; background:#fff; border:1px solid var(--border); border-radius:12px; }
+.hp-tab { display:inline-flex; align-items:center; gap:8px; border:0; background:transparent; color:var(--muted); border-radius:9px; padding:9px 16px; font:600 13px "Inter",sans-serif; transition:.18s; }
+.hp-tab:hover { color:var(--primary); background:#FFF8F4; }
+.hp-tab.active { background:var(--primary); color:#fff; box-shadow:0 6px 14px rgba(193,51,51,.18); }
+.hp-dos-selects { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.hp-badge-deuda { display:inline-block; margin-left:7px; padding:2px 7px; border-radius:99px; background:#FFE5E1; color:#9F2727; font:700 9px "Inter",sans-serif; font-style:normal; vertical-align:middle; }
+.hp-estado { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:18px; }
+.hp-estado > div { border:1px solid var(--border); border-radius:12px; padding:13px 14px; background:#fff; border-left:4px solid #6E9B61; }
+.hp-estado > div.debe { border-left-color:var(--primary); background:#FFF6F4; }
+.hp-estado span { display:block; font-size:11px; color:#765b50; }
+.hp-estado strong { display:block; margin-top:5px; font:700 18px "Manrope",sans-serif; font-variant-numeric:tabular-nums; }
+.hp-estado .debe strong { color:var(--primary); }
+.hp-estado small { display:block; margin-top:3px; font-size:10px; color:var(--muted); }
+@media (max-width:700px) { .hp-estado { grid-template-columns:1fr; } .hp-tabs { display:flex; } .hp-tab { flex:1; justify-content:center; } }
+
+/* ===== Expensas del copropietario (con sus extras) ===== */
+.me-actual { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:22px 20px; margin-bottom:16px; background:linear-gradient(90deg,#FFF3F1 0%,#FFFFFF 60%); }
+.me-actual-info { min-width:0; flex:1; }
+.me-actual-info h2 { margin:0 0 8px; font-size:19px; }
+.me-actual-total { display:flex; align-items:center; gap:22px; flex:none; }
+.me-desglose { margin-top:12px; display:grid; gap:4px; max-width:420px; }
+.me-desglose > div { display:flex; justify-content:space-between; gap:16px; font-size:12px; color:#6F6762; }
+.me-desglose > div.extra { padding-left:10px; border-left:2px solid #FFD8C6; }
+.me-desglose > div.mora { color:var(--primary); }
+.me-desglose b { font-weight:600; color:var(--text); }
+.me-desglose > div.mora b { color:var(--primary); }
+.me-extras { list-style:none; margin:6px 0 0; padding:0 0 0 9px; border-left:2px solid #FFD8C6; display:grid; gap:2px; }
+.me-extras li { display:flex; justify-content:space-between; gap:12px; font-size:11px; color:var(--muted); max-width:300px; }
+.me-extras b { font-weight:600; color:#6F6762; }
+@media (max-width:700px) { .me-actual { flex-direction:column; align-items:flex-start; } .me-actual-total { width:100%; justify-content:space-between; } }
+
+/* ===== Registrar pago (admin): monto y fecha fijos ===== */
+.rp-resumen { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:12px; margin-top:14px; }
+.rp-total { border-radius:14px; padding:18px 20px; background:linear-gradient(135deg,var(--primary),#D9534F); color:#fff; box-shadow:0 10px 24px rgba(193,51,51,.18); display:flex; flex-direction:column; justify-content:center; }
+.rp-total span { font-size:11px; letter-spacing:.08em; text-transform:uppercase; opacity:.85; font-weight:700; }
+.rp-total strong { font:800 28px "Manrope",sans-serif; margin:6px 0 4px; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+.rp-total small { font-size:12px; opacity:.85; }
+.rp-datos { display:grid; gap:10px; }
+.rp-datos > div { border:1px solid var(--border); border-radius:12px; padding:12px 14px; background:#FFF8F3; }
+.rp-datos span { display:block; font-size:11px; color:#765b50; }
+.rp-datos b { display:block; margin-top:4px; font-size:15px; color:var(--text); }
+.rp-nota { margin:10px 0 0; font-size:11px; color:#9a918b; line-height:1.5; }
+@media (max-width:600px) { .rp-resumen { grid-template-columns:1fr; } }
+
+/* ===== Pagos a empleados: sueldos del mes y pago con monto fijo ===== */
+.ps-banner { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:14px 18px; margin-bottom:16px; border-radius:12px; border:1px solid #F0D7C9; border-left:4px solid var(--primary); background:#FFF6F2; }
+.ps-banner.ok { border-color:#D9E8D2; border-left-color:#6E9B61; background:#F4FAF1; }
+.ps-banner strong { display:block; font-size:14px; }
+.ps-banner span { display:block; font-size:12px; color:var(--muted); margin-top:2px; }
+.ps-banner small { font-size:11px; color:var(--muted); white-space:nowrap; }
+.ps-resumen { border:1px solid var(--border); border-radius:14px; overflow:hidden; }
+.ps-resumen-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; padding:14px 16px; background:#FFF8F3; border-bottom:1px solid #F0EAE5; }
+.ps-resumen-head strong { display:block; font-size:14px; }
+.ps-resumen-head span { display:block; font-size:12px; color:var(--muted); margin-top:2px; }
+.ps-resumen-head small { font-size:11px; color:var(--muted); white-space:nowrap; }
+.ps-linea { display:flex; justify-content:space-between; gap:12px; padding:9px 16px; font-size:13px; color:#6F6762; }
+.ps-linea b { color:var(--text); font-variant-numeric:tabular-nums; }
+.ps-linea.descuento { padding-left:26px; font-size:12px; }
+.ps-linea.descuento b { color:#56704F; }
+.ps-neto { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 16px; background:linear-gradient(135deg,var(--primary),#D9534F); color:#fff; }
+.ps-neto span { font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; opacity:.9; }
+.ps-neto strong { font:800 24px "Manrope",sans-serif; font-variant-numeric:tabular-nums; }
+@media (max-width:600px) { .ps-banner, .ps-resumen-head { flex-direction:column; align-items:flex-start; } }

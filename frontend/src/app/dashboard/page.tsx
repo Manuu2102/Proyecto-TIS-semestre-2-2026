@@ -293,7 +293,7 @@ function OwnerDashboard({ name }: { name: string }) {
             : <div><ShieldIcon size={18}/><span>{datos ? "Sin actividad registrada" : "Cargando…"}</span><b>—</b></div>}
         </div>
       </div>
-      <div className="panel"><div className="panel-heading"><div><h3>Accesos de copropietario</h3><p>Funciones que puedes utilizar.</p></div></div><div className="quick-grid"><Link href="/mis-expensas" className="quick-action"><WalletIcon size={19}/><span>Expensas</span><b>→</b></Link><Link href="/mi-estado-cuenta" className="quick-action"><WalletIcon size={19}/><span>Estado de cuenta</span><b>→</b></Link><Link href="/mis-extras" className="quick-action"><WalletIcon size={19}/><span>Extras</span><b>→</b></Link><Link href="/mis-documentos" className="quick-action"><FileIcon size={19}/><span>Documentos del edificio</span><b>→</b></Link></div></div>
+      <div className="panel"><div className="panel-heading"><div><h3>Accesos de copropietario</h3><p>Funciones que puedes utilizar.</p></div></div><div className="quick-grid"><Link href="/mis-expensas" className="quick-action"><WalletIcon size={19}/><span>Expensas</span><b>→</b></Link><Link href="/mi-estado-cuenta" className="quick-action"><WalletIcon size={19}/><span>Estado de cuenta</span><b>→</b></Link><Link href="/mis-documentos" className="quick-action"><FileIcon size={19}/><span>Documentos del edificio</span><b>→</b></Link></div></div>
     </section>
   </>;
 }

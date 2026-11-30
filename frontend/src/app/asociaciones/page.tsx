@@ -23,8 +23,8 @@ type PersonaOption = {
 type Asociacion = {
   propietario: string;
   propietarioId: string;
-  inquilino: string;
-  inquilinoId: string;
+  // Un departamento puede tener varios inquilinos a la vez
+  inquilinos: PersonaOption[];
 };
 
 type DepartamentoAPI = {
@@ -65,8 +65,7 @@ const mensajeDeError = (data: ApiErrorResponse) =>
 const vacia = (): Asociacion => ({
   propietario: "",
   propietarioId: "",
-  inquilino: SIN_INQUILINO,
-  inquilinoId: "",
+  inquilinos: [],
 });
 
 async function pedir(url: string, init?: RequestInit) {
@@ -123,8 +122,7 @@ export default function Asociaciones() {
 
     for (const i of dataInq.inquilinos) {
       if (!i.estatus || !i.ocupacion_activa || !i.id_departamento || !asocs[i.id_departamento]) continue;
-      asocs[i.id_departamento].inquilino = nombreCompleto(i);
-      asocs[i.id_departamento].inquilinoId = i.id;
+      asocs[i.id_departamento].inquilinos.push({ id: i.id, nombre: nombreCompleto(i) });
     }
 
     setDepartamentos(optsDept);
@@ -149,7 +147,7 @@ export default function Asociaciones() {
     const activo = deptActivo || optsDept[0]?.id || "";
     setDeptSeleccionado(activo);
     setDraftOwnerId(asocs[activo]?.propietarioId ?? "");
-    setDraftTenantId(asocs[activo]?.inquilinoId ?? "");
+    setDraftTenantId("");
   };
 
   // Cargar todo al montar
@@ -169,7 +167,7 @@ export default function Asociaciones() {
     setDeptSeleccionado(nuevoDeptId);
     const asoc = asociaciones[nuevoDeptId];
     setDraftOwnerId(asoc?.propietarioId ?? "");
-    setDraftTenantId(asoc?.inquilinoId ?? "");
+    setDraftTenantId("");
     setSavedMsg("");
     setErrores([]);
   };
@@ -192,30 +190,30 @@ export default function Asociaciones() {
 
     const actual = asociaciones[deptSeleccionado] ?? vacia();
     const cambiaOwner = draftOwnerId !== actual.propietarioId;
-    const cambiaTenant = draftTenantId !== actual.inquilinoId;
+    // Agregar un inquilino no quita a los que ya viven ahí
+    const agregaTenant =
+      !!draftTenantId && !actual.inquilinos.some((i) => i.id === draftTenantId);
     const codigo = departamentos.find((d) => d.id === deptSeleccionado)?.codigo;
 
-    if (!cambiaOwner && !cambiaTenant) {
+    if (!cambiaOwner && !agregaTenant) {
       setSavedMsg(`No hay cambios en ${codigo}.`);
       return;
     }
 
-    // Advertencia antes de reemplazar ocupantes o mudar a un inquilino de otro departamento
+    // Advertencia antes de reemplazar al propietario o mudar a un inquilino de otro departamento
     const avisos: string[] = [];
     if (cambiaOwner && actual.propietarioId) {
       avisos.push(`${actual.propietario} dejará de ser el propietario de ${codigo}.`);
     }
-    if (cambiaTenant && actual.inquilinoId) {
-      avisos.push(`${actual.inquilino} dejará de ser el inquilino de ${codigo}.`);
-    }
-    if (cambiaTenant && draftTenantId) {
+    if (agregaTenant) {
       const deptPrevio = Object.entries(asociaciones).find(
-        ([id, a]) => id !== deptSeleccionado && a.inquilinoId === draftTenantId
+        ([id, a]) => id !== deptSeleccionado && a.inquilinos.some((i) => i.id === draftTenantId)
       )?.[0];
       if (deptPrevio) {
         const codigoPrevio = departamentos.find((d) => d.id === deptPrevio)?.codigo ?? deptPrevio;
-        const nombreInq = inquilinos.find((i) => i.id === draftTenantId)?.nombre ?? "El inquilino";
-        avisos.push(`${nombreInq} vive en ${codigoPrevio}: se mudará a ${codigo} y ${codigoPrevio} quedará sin inquilino.`);
+        const nombreInq =
+          asociaciones[deptPrevio].inquilinos.find((i) => i.id === draftTenantId)?.nombre ?? "El inquilino";
+        avisos.push(`${nombreInq} vive en ${codigoPrevio}: se mudará a ${codigo}.`);
       }
     }
     if (avisos.length > 0) {
@@ -254,16 +252,13 @@ export default function Asociaciones() {
         });
       }
 
-      // Inquilino: se quita el anterior y el nuevo se muda aquí (deja su departamento previo)
+      // Inquilino: se suma a los que ya viven aquí (deja su departamento previo, si tenía)
       paso = "inquilino";
-      if (cambiaTenant) {
-        if (actual.inquilinoId) await cerrarOcupacion(actual.inquilinoId, deptSeleccionado);
-        if (draftTenantId) {
-          await pedir(`/inquilinos/${draftTenantId}`, {
-            method: "PATCH",
-            body: JSON.stringify({ id_departamento: Number(deptSeleccionado), estatus: true }),
-          });
-        }
+      if (agregaTenant) {
+        await pedir(`/inquilinos/${draftTenantId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ id_departamento: Number(deptSeleccionado), estatus: true }),
+        });
       }
 
       await cargar(deptSeleccionado);
@@ -281,15 +276,12 @@ export default function Asociaciones() {
     }
   };
 
-  const quitarInquilino = async (deptId: string) => {
-    const asoc = asociaciones[deptId];
-    if (!asoc || !asoc.inquilinoId) return;
-
+  const quitarInquilino = async (deptId: string, inquilino: PersonaOption) => {
     const codigo = departamentos.find((d) => d.id === deptId)?.codigo;
     const ok = await confirmar({
       title: "Quitar inquilino",
       message: (
-        <>¿Quitar a <strong>{asoc.inquilino}</strong> del departamento <strong>{codigo}</strong>?</>
+        <>¿Quitar a <strong>{inquilino.nombre}</strong> del departamento <strong>{codigo}</strong>?</>
       ),
       warning: "Se cerrará su ocupación; el historial se conserva.",
       confirmText: "Sí, quitar",
@@ -297,7 +289,7 @@ export default function Asociaciones() {
     if (!ok) return;
 
     try {
-      await cerrarOcupacion(asoc.inquilinoId, deptId);
+      await cerrarOcupacion(inquilino.id, deptId);
       await cargar(deptSeleccionado);
     } catch (e) {
       alert((e as Error).message);
@@ -307,9 +299,18 @@ export default function Asociaciones() {
   const deptActual = departamentos.find((d) => d.id === deptSeleccionado);
   const nombreOwner =
     copropietarios.find((c) => c.id === draftOwnerId)?.nombre ?? "Sin asignar";
-  const nombreTenant = draftTenantId
-    ? inquilinos.find((c) => c.id === draftTenantId)?.nombre ?? SIN_INQUILINO
-    : SIN_INQUILINO;
+  const inquilinosActuales = asociaciones[deptSeleccionado]?.inquilinos ?? [];
+  // Para agregar solo se ofrecen los que aún no viven en este departamento
+  const inquilinosParaAgregar = inquilinos.filter(
+    (i) => !inquilinosActuales.some((a) => a.id === i.id)
+  );
+  const nombreNuevoTenant = draftTenantId
+    ? inquilinos.find((c) => c.id === draftTenantId)?.nombre
+    : undefined;
+  const nombresTenants = [
+    ...inquilinosActuales.map((i) => i.nombre),
+    ...(nombreNuevoTenant ? [`${nombreNuevoTenant} (nuevo)`] : []),
+  ];
 
   return (
     <DashboardLayout active="asociaciones">
@@ -363,13 +364,13 @@ export default function Asociaciones() {
             </label>
 
             <label className="field">
-              <span>Inquilino</span>
+              <span>Agregar inquilino</span>
               <select
                 value={draftTenantId}
                 onChange={(e) => setDraftTenantId(e.target.value)}
               >
-                <option value="">{SIN_INQUILINO}</option>
-                {inquilinos.map((c) => (
+                <option value="">No agregar</option>
+                {inquilinosParaAgregar.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.nombre}
                   </option>
@@ -411,8 +412,8 @@ export default function Asociaciones() {
             </div>
             <div>
               <UsersIcon size={18} />
-              <b>{nombreTenant}</b>
-              <span>Inquilino</span>
+              <b>{nombresTenants.length > 0 ? nombresTenants.join(", ") : SIN_INQUILINO}</b>
+              <span>{nombresTenants.length > 1 ? "Inquilinos" : "Inquilino"}</span>
             </div>
           </div>
         </div>
@@ -431,15 +432,14 @@ export default function Asociaciones() {
               <tr>
                 <th>Departamento</th>
                 <th>Propietario</th>
-                <th>Inquilino</th>
-                <th></th>
+                <th>Inquilinos</th>
               </tr>
             </thead>
             <tbody>
               {departamentos.map((d) => {
                 const a = asociaciones[d.id];
                 const tienePropietario = !!(a && a.propietarioId);
-                const tieneInquilino = !!(a && a.inquilinoId);
+                const inqs = a?.inquilinos ?? [];
 
                 return (
                   <tr key={d.id}>
@@ -460,27 +460,27 @@ export default function Asociaciones() {
                       )}
                     </td>
                     <td>
-                      {tieneInquilino ? (
-                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <span>{a.inquilino}</span>
-                          <span className="status status-success">
-                            <span />
-                            Actual
-                          </span>
+                      {inqs.length > 0 ? (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                          {inqs.map((inq) => (
+                            <div key={inq.id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                              <span>{inq.nombre}</span>
+                              <span className="status status-success">
+                                <span />
+                                Actual
+                              </span>
+                              <button
+                                className="icon-button"
+                                title="Quitar inquilino"
+                                onClick={() => quitarInquilino(d.id, inq)}
+                              >
+                                <TrashIcon size={16} />
+                              </button>
+                            </div>
+                          ))}
                         </div>
                       ) : (
                         <span style={{ color: "#9A918B" }}>Sin inquilino</span>
-                      )}
-                    </td>
-                    <td>
-                      {tieneInquilino && (
-                        <button
-                          className="icon-button"
-                          title="Quitar inquilino"
-                          onClick={() => quitarInquilino(d.id)}
-                        >
-                          <TrashIcon size={16} />
-                        </button>
                       )}
                     </td>
                   </tr>

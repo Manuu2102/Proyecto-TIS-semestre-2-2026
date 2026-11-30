@@ -66,7 +66,8 @@ const MESES = [
   "Septiembre", "Octubre", "Noviembre", "Diciembre",
 ];
 
-const ANIO_INICIO = 2025;
+// Años que se ofrecen: el actual y los siguientes (los meses pasados se bloquean aparte)
+const ANIOS_FUTUROS = 5;
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
 
@@ -344,10 +345,9 @@ export default function ExpensasPage() {
   const anioActual = hoy.getFullYear();
   const mesActual = hoy.getMonth() + 1;
 
-  const anios = Array.from(
-    { length: Math.max(anioActual - ANIO_INICIO + 1, 1) },
-    (_, i) => ANIO_INICIO + i
-  );
+  // El año actual y los 5 siguientes (p. ej. 2026 a 2031)
+  const anioFinal = anioActual + ANIOS_FUTUROS;
+  const anios = Array.from({ length: ANIOS_FUTUROS + 1 }, (_, i) => anioActual + i);
 
   // ---------- Generar expensas ----------
   // Solo el mes actual o meses futuros: los meses de años anteriores quedan deshabilitados
@@ -359,8 +359,8 @@ export default function ExpensasPage() {
   const periodoValido =
     mes !== "" &&
     anio !== "" &&
-    Number(anio) >= ANIO_INICIO &&
-    Number(anio) <= anioActual &&
+    Number(anio) >= anioActual &&
+    Number(anio) <= anioFinal &&
     !mesPasado(Number(mes));
 
   const periodoSel = periodoValido
@@ -403,8 +403,8 @@ export default function ExpensasPage() {
   const aguaPeriodoValido =
     aguaMes !== "" &&
     aguaAnio !== "" &&
-    Number(aguaAnio) >= ANIO_INICIO &&
-    Number(aguaAnio) <= anioActual &&
+    Number(aguaAnio) >= anioActual &&
+    Number(aguaAnio) <= anioFinal &&
     !aguaMesPasado(Number(aguaMes));
 
   const aguaPeriodoSel = aguaPeriodoValido

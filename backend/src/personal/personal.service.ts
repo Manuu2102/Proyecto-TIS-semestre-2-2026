@@ -4,10 +4,8 @@ import { CrearPersonalDto } from './dto/crear-personal.dto.js';
 import { RegistrarPagoDto } from './dto/registrar-pago.dto.js';
 import { ConsultarPagosDto } from './dto/consultar-pagos.dto.js';
 import { registrarAuditoria } from '../lib/auditoria.js';
-
-const METODOS_PAGO = ['Efectivo', 'Transferencia'];
-const TIPOS_COMPROBANTE = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'];
-const COMPROBANTE_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
+import { Prisma } from '../generated/prisma/client.js';
+import { ESTADO_POR_DESCONTAR, hoyLaPaz, validarMetodoYComprobante } from './sueldos.service.js';
 
 @Injectable()
 export class PersonalService {
@@ -92,13 +90,35 @@ export class PersonalService {
       orderBy: [{ fecha: 'desc' }, { id: 'desc' }],
     });
 
-    return pagos.map((p) => ({ ...p, tiene_comprobante: p.comprobante_nombre !== null }));
+    // Anticipos descontados en cada sueldo (id_sueldo no está en schema.prisma)
+    const enlaces = await this.prisma.$queryRaw<{ id: bigint; id_sueldo: bigint; monto: Prisma.Decimal }[]>`
+      SELECT id, id_sueldo, monto FROM public.pago_personal WHERE id_sueldo IS NOT NULL`;
+    const descuentoDe = new Map<bigint, number>();
+    const sueldoDe = new Map<bigint, bigint>();
+    for (const e of enlaces) {
+      descuentoDe.set(e.id_sueldo, (descuentoDe.get(e.id_sueldo) ?? 0) + Number(e.monto));
+      sueldoDe.set(e.id, e.id_sueldo);
+    }
+
+    return pagos.map((p) => {
+      const descuento = Math.round((descuentoDe.get(p.id) ?? 0) * 100) / 100;
+      return {
+        ...p,
+        tiene_comprobante: p.comprobante_nombre !== null,
+        // Sueldo pagado: monto = neto; bruto = neto + anticipos descontados
+        descuento,
+        bruto: Math.round((Number(p.monto) + descuento) * 100) / 100,
+        // Anticipo: sueldo en el que se descontó
+        id_sueldo: sueldoDe.get(p.id)?.toString() ?? null,
+      };
+    });
   }
 
   /**
-   * Sueldo: un solo pago por empleado y mes; al pagarlo, los anticipos pendientes
-   * de ese mes (o anteriores) quedan "Descontado".
-   * Anticipo: la suma de anticipos pendientes del mes no puede pasar el 50% del salario.
+   * Registra un pago anticipado. Los sueldos ya no se registran aquí: se generan cada mes
+   * y se pagan desde /personal/sueldos (SueldosService).
+   * La suma de anticipos por descontar no puede pasar el 50% del salario; se descuentan
+   * del siguiente sueldo pendiente del empleado.
    */
   async registrarPago(
     dto: RegistrarPagoDto,
@@ -112,36 +132,26 @@ export class PersonalService {
     }
 
     const tipoTexto = dto.tipo_pago === 'Pago' ? 'Sueldo' : dto.tipo_pago;
-    if (tipoTexto !== 'Sueldo' && tipoTexto !== 'Anticipo') {
-      throw new BadRequestException('El tipo de pago debe ser Sueldo o Anticipo.');
+    if (tipoTexto === 'Sueldo') {
+      throw new BadRequestException(
+        'Los sueldos se generan cada mes y se pagan desde la lista de sueldos pendientes.',
+      );
     }
-    const esAnticipo = tipoTexto === 'Anticipo';
+    if (tipoTexto !== 'Anticipo') {
+      throw new BadRequestException('El tipo de pago debe ser Anticipo.');
+    }
 
     const monto = Math.round(Number(dto.monto) * 100) / 100;
     if (!Number.isFinite(monto) || monto <= 0) {
       throw new BadRequestException('El monto debe ser mayor a 0.');
     }
 
-    if (!dto.fecha || !/^\d{4}-\d{2}-\d{2}$/.test(dto.fecha) || isNaN(Date.parse(dto.fecha))) {
-      throw new BadRequestException('La fecha es obligatoria (AAAA-MM-DD).');
-    }
-    if (dto.fecha > new Date().toISOString().slice(0, 10)) {
-      throw new BadRequestException('La fecha no puede ser futura.');
-    }
-    const fecha = new Date(dto.fecha);
-    const periodo = new Date(`${dto.fecha.slice(0, 7)}-01`);
+    // La fecha no se elige: hoy según el reloj (dto.fecha se ignora)
+    const hoy = hoyLaPaz();
+    const fecha = new Date(hoy);
+    const periodo = new Date(`${hoy.slice(0, 7)}-01`);
 
-    if (!METODOS_PAGO.includes(dto.metodo ?? '')) {
-      throw new BadRequestException('El método de pago debe ser Efectivo o Transferencia.');
-    }
-
-    if (!archivo) throw new BadRequestException('El comprobante de pago es obligatorio.');
-    if (!TIPOS_COMPROBANTE.includes(archivo.mimetype)) {
-      throw new BadRequestException('Formato no permitido. Solo PDF, JPG, JPEG, PNG.');
-    }
-    if (archivo.size > COMPROBANTE_MAX_BYTES) {
-      throw new BadRequestException('El comprobante supera los 5 MB.');
-    }
+    const comprobante = validarMetodoYComprobante(dto.metodo, archivo);
 
     // ---- Reglas de negocio ----
     const empleado = await this.prisma.personal.findUnique({ where: { id: BigInt(idPersonal) } });
@@ -149,38 +159,24 @@ export class PersonalService {
     if (!empleado.estatus) throw new BadRequestException('El empleado está inactivo.');
 
     const tipo = await this.prisma.tipo_pago.upsert({
-      where: { nombre: tipoTexto },
+      where: { nombre: 'Anticipo' },
       update: {},
-      create: { nombre: tipoTexto },
+      create: { nombre: 'Anticipo' },
     });
 
     return this.prisma.$transaction(async (tx) => {
-      if (esAnticipo) {
-        const pendientes = await tx.pago_personal.aggregate({
-          _sum: { monto: true },
-          where: {
-            id_personal: empleado.id,
-            id_tipo_pago: tipo.id,
-            estado: 'Por descontar',
-            periodo,
-          },
-        });
-        const yaAnticipado = Number(pendientes._sum.monto ?? 0);
-        const limite = Math.round(Number(empleado.salario) * 0.5 * 100) / 100;
-        if (yaAnticipado + monto > limite) {
-          const disponible = Math.max(0, limite - yaAnticipado).toFixed(2);
-          throw new BadRequestException(
-            `Los anticipos del mes no pueden superar el 50% del salario (Bs ${limite.toFixed(2)}). Disponible: Bs ${disponible}.`,
-          );
-        }
-      } else {
-        const yaPagado = await tx.pago_personal.findFirst({
-          where: { id_personal: empleado.id, id_tipo_pago: tipo.id, periodo },
-          select: { id: true },
-        });
-        if (yaPagado) {
-          throw new BadRequestException('El sueldo de ese mes ya fue pagado a este empleado.');
-        }
+      // Todos los anticipos aún no descontados cuentan para el tope
+      const pendientes = await tx.pago_personal.aggregate({
+        _sum: { monto: true },
+        where: { id_personal: empleado.id, id_tipo_pago: tipo.id, estado: ESTADO_POR_DESCONTAR },
+      });
+      const yaAnticipado = Number(pendientes._sum.monto ?? 0);
+      const limite = Math.round(Number(empleado.salario) * 0.5 * 100) / 100;
+      if (yaAnticipado + monto > limite) {
+        const disponible = Math.max(0, limite - yaAnticipado).toFixed(2);
+        throw new BadRequestException(
+          `Los anticipos por descontar no pueden superar el 50% del salario (Bs ${limite.toFixed(2)}). Disponible: Bs ${disponible}.`,
+        );
       }
 
       const nuevo = await tx.pago_personal.create({
@@ -192,27 +188,15 @@ export class PersonalService {
           periodo,
           metodo: dto.metodo!,
           referencia: dto.referencia?.trim() || null,
-          estado: esAnticipo ? 'Por descontar' : 'Pagado',
-          comprobante_nombre: archivo.originalname,
-          comprobante_contenido: Buffer.from(archivo.buffer),
-          comprobante_mime: archivo.mimetype,
-          comprobante_peso: BigInt(archivo.size),
+          estado: ESTADO_POR_DESCONTAR,
+          comprobante_nombre: comprobante.originalname,
+          comprobante_contenido: Buffer.from(comprobante.buffer),
+          comprobante_mime: comprobante.mimetype,
+          comprobante_peso: BigInt(comprobante.size),
         },
         omit: { comprobante_contenido: true },
         include: { tipo_pago: { select: { nombre: true } } },
       });
-
-      // Al pagar el sueldo, los anticipos pendientes hasta ese mes se descuentan
-      if (!esAnticipo) {
-        await tx.pago_personal.updateMany({
-          where: {
-            id_personal: empleado.id,
-            estado: 'Por descontar',
-            periodo: { lte: periodo },
-          },
-          data: { estado: 'Descontado' },
-        });
-      }
 
       await registrarAuditoria(tx, {
         tabla: 'pago_personal',
@@ -222,7 +206,7 @@ export class PersonalService {
         usuarioId: idUsuario,
       });
 
-      return { ...nuevo, tiene_comprobante: true };
+      return { ...nuevo, tiene_comprobante: true, descuento: 0, bruto: monto, id_sueldo: null };
     });
   }
 

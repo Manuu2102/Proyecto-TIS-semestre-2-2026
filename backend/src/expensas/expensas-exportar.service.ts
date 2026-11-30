@@ -18,7 +18,8 @@ type FilaSaldo = {
   sinPagar: number;
   adeudado: number;
   mora: number;
-  saldoTotal: number;
+  aFavor: number; // pagos anticipados aún sin usar
+  saldoTotal: number; // puede ser negativo si lo pagado por adelantado supera la deuda
   estado: EstadoDepto;
 };
 
@@ -69,6 +70,7 @@ export class ExpensasExportarService {
       );
       const adeudado = r2(pendientes.reduce((s, x) => s + x.monto, 0));
       const mora = r2(pendientes.reduce((s, x) => s + x.mora, 0));
+      const aFavor = r2(resumen.aFavor[d.numero] ?? 0);
       return {
         numero: d.numero,
         responsable: d.responsable,
@@ -76,7 +78,8 @@ export class ExpensasExportarService {
         sinPagar: pendientes.length,
         adeudado,
         mora,
-        saldoTotal: r2(adeudado + mora - (resumen.aFavor[d.numero] ?? 0)),
+        aFavor,
+        saldoTotal: r2(adeudado + mora - aFavor),
         estado:
           pendientes.length === 0
             ? 'Al día'
@@ -136,7 +139,11 @@ export class ExpensasExportarService {
       ]
         .filter(Boolean)
         .join(' · ') || 'Sin filtros';
-    const suma = (campo: 'adeudado' | 'mora' | 'saldoTotal') => r2(filas.reduce((s, x) => s + x[campo], 0));
+    const suma = (campo: 'adeudado' | 'mora' | 'aFavor') => r2(filas.reduce((s, x) => s + x[campo], 0));
+    // Monto total = lo que falta pagar; el saldo a favor va en su propia columna y el de
+    // un departamento no descuenta la deuda de otro
+    const pendiente = (n: number) => Math.max(n, 0);
+    const sumaPendiente = r2(filas.reduce((s, x) => s + pendiente(x.saldoTotal), 0));
     const cabecera = [
       `Filtros aplicados: ${filtros}`,
       `Regla de mora vigente: ${await this.textoRegla()}`,
@@ -145,7 +152,8 @@ export class ExpensasExportarService {
     const totales: [string, number][] = [
       ['Total adeudado', suma('adeudado')],
       ['Mora acumulada', suma('mora')],
-      ['Saldo total', suma('saldoTotal')],
+      ['Saldo a favor', suma('aFavor')],
+      ['Monto total', sumaPendiente],
     ];
     const nombre = `saldos-pendientes-${new Date().toISOString().slice(0, 10)}`;
 
@@ -163,37 +171,36 @@ export class ExpensasExportarService {
           { titulo: 'Expensas sin pagar', ancho: 18 },
           { titulo: 'Monto adeudado (Bs)', ancho: 20, tipo: 'monto' },
           { titulo: 'Mora acumulada (Bs)', ancho: 20, tipo: 'monto' },
-          { titulo: 'Saldo total (Bs)', ancho: 18, tipo: 'monto' },
+          { titulo: 'Saldo a favor (Bs)', ancho: 18, tipo: 'monto' },
+          { titulo: 'Monto total (Bs)', ancho: 18, tipo: 'monto' },
           { titulo: 'Estado', ancho: 12 },
         ],
-        filas: filas.map((x) => [x.numero, x.responsable, x.categoria, x.sinPagar, x.adeudado, x.mora, x.saldoTotal, x.estado]),
+        filas: filas.map((x) => [x.numero, x.responsable, x.categoria, x.sinPagar, x.adeudado, x.mora, x.aFavor, pendiente(x.saldoTotal), x.estado]),
       });
       return { contenido, nombre: `${nombre}.xlsx`, tipo: TIPO_XLSX };
     }
 
     // Suma de anchos + separadores = ANCHO_TABLA
-    const anchos = [6, 30, 4, 9, 14, 13, 14, 15];
-    const derecha = [3, 4, 5, 6];
-    // Un saldo negativo es dinero a favor del departamento
-    const saldo = (n: number) => (n < 0 ? `A favor ${bs(-n)}` : bs(n));
+    const anchos = [6, 25, 4, 9, 12, 12, 12, 13, 11];
+    const derecha = [3, 4, 5, 6, 7];
     const lineas: LineaPdf[] = [
       { texto: edificio, estilo: 'titulo' },
       { texto: 'Saldos pendientes', estilo: 'subtitulo' },
       ...cabecera.map((texto) => ({ texto })),
       { texto: '' },
       ...totales.map(([etiqueta, valor], i) => ({
-        texto: `${etiqueta}: ${i === totales.length - 1 ? saldo(valor) : bs(valor)}`,
+        texto: `${etiqueta}: ${bs(valor)}`,
         estilo: (i === totales.length - 1 ? 'subtitulo' : 'normal') as LineaPdf['estilo'],
       })),
       { texto: '' },
       {
-        texto: filaTabla(['Dpto.', 'Responsable', 'Cat.', 'Sin pagar', 'Adeudado', 'Mora', 'Saldo total', 'Estado'], anchos, derecha),
+        texto: filaTabla(['Dpto.', 'Responsable', 'Cat.', 'Sin pagar', 'Adeudado', 'Mora', 'A favor', 'Monto total', 'Estado'], anchos, derecha),
         estilo: 'tabla-encabezado',
       },
       { texto: '-'.repeat(ANCHO_TABLA), estilo: 'tabla' },
       ...filas.map((x) => ({
         texto: filaTabla(
-          [x.numero, x.responsable, x.categoria, x.sinPagar, bs(x.adeudado), bs(x.mora), saldo(x.saldoTotal), x.estado],
+          [x.numero, x.responsable, x.categoria, x.sinPagar, bs(x.adeudado), bs(x.mora), bs(x.aFavor), bs(pendiente(x.saldoTotal)), x.estado],
           anchos,
           derecha,
         ),

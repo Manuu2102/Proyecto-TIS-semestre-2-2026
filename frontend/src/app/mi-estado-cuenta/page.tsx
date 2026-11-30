@@ -9,17 +9,15 @@ import {
   bs,
   cargarDeudasApi,
   cargarExpensasPagadasApi,
-  cargarExtrasApi,
   cargarSaldoFavorApi,
+  extrasDe,
   fechaLarga,
+  montoExpensa,
   nombrePeriodo,
-  pagoDeExpensa,
-  pagoDeExtra,
-  siguienteDeuda,
+  pagoConjunto,
   type Deuda,
   type EstadoDeuda,
   type ExpensaPagada,
-  type Extra,
   type PagoAbierto,
 } from "../../../lib/mi-cuenta";
 
@@ -45,7 +43,6 @@ const FlechaArribaIcon = ({ size = 20 }: { size?: number }) => (
 export default function MiEstadoCuentaPage() {
   const [deudas, setDeudas] = useState<Deuda[]>([]);
   const [pagadas, setPagadas] = useState<ExpensaPagada[]>([]);
-  const [extras, setExtras] = useState<Extra[]>([]);
   const [saldoFavor, setSaldoFavor] = useState(0);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
@@ -54,11 +51,10 @@ export default function MiEstadoCuentaPage() {
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
-    Promise.all([cargarDeudasApi(), cargarExpensasPagadasApi(), cargarExtrasApi(), cargarSaldoFavorApi()])
-      .then(([d, p, x, s]) => {
+    Promise.all([cargarDeudasApi(), cargarExpensasPagadasApi(), cargarSaldoFavorApi()])
+      .then(([d, p, s]) => {
         setDeudas(d);
         setPagadas(p);
-        setExtras(x);
         setSaldoFavor(s);
         setError("");
       })
@@ -66,27 +62,28 @@ export default function MiEstadoCuentaPage() {
       .finally(() => setCargando(false));
   }, [version]);
 
-  const siguiente = siguienteDeuda(deudas);
   const variosDeptos = new Set([...deudas, ...pagadas].map((d) => d.departamento)).size > 1;
 
   // Deudas pendientes, de la más antigua a la más nueva. Los extras ya vienen dentro de cada deuda.
   const pendientes: Pendiente[] = deudas.map((d) => {
-    const extrasDeDeuda = extras.filter((x) => x.idDeuda === d.id);
-    const soloExtras = extrasDeDeuda.length > 0 && extrasDeDeuda.every((x) => !x.conExpensa);
+    const extrasDeDeuda = extrasDe(d);
     const partes = [
-      d.mora > 0 ? `Expensa ${bs(d.monto)} + mora ${bs(d.mora)} · vencida el ${fechaLarga(d.vence)}` : `Vence el ${fechaLarga(d.vence)}`,
-      !soloExtras && extrasDeDeuda.length > 0 ? `incluye ${extrasDeDeuda.map((x) => x.concepto).join(", ")}` : "",
+      d.mora > 0
+        ? `Expensa ${bs(montoExpensa(d))} + mora ${bs(d.mora)} · vencida el ${fechaLarga(d.vence)}`
+        : `Vence el ${fechaLarga(d.vence)}`,
+      !d.soloExtras && extrasDeDeuda.length > 0
+        ? `incluye ${extrasDeDeuda.map((x) => `${x.concepto} ${bs(x.monto)}`).join(", ")}`
+        : "",
     ].filter(Boolean);
     return {
       clave: d.id,
-      titulo: soloExtras
-        ? extrasDeDeuda.map((x) => x.concepto).join(", ")
+      titulo: d.soloExtras
+        ? `Extras: ${extrasDeDeuda.map((x) => x.concepto).join(", ")}`
         : nombrePeriodo(d.periodo) + (variosDeptos ? ` · Dpto. ${d.departamento}` : ""),
-      detalle: soloExtras ? `Extra · vence el ${fechaLarga(d.vence)}` : partes.join(" · "),
+      detalle: d.soloExtras ? `Se pagan junto con la expensa · vence el ${fechaLarga(d.vence)}` : partes.join(" · "),
       total: d.total,
       estado: d.estado,
-      abrir: () =>
-        soloExtras ? pagoDeExtra(extrasDeDeuda[0], d, siguiente) : pagoDeExpensa(d, siguiente, variosDeptos),
+      abrir: () => pagoConjunto(d, deudas, variosDeptos),
     };
   });
 
@@ -94,14 +91,14 @@ export default function MiEstadoCuentaPage() {
   const pagos: PagoRealizado[] = pagadas
     .filter((p) => p.pagadoEl)
     .map((p) => {
-      const extrasPagados = extras.filter((x) => x.idDeuda === p.id);
-      const soloExtras = extrasPagados.length > 0 && extrasPagados.every((x) => !x.conExpensa);
+      const extrasPagados = extrasDe(p);
       return {
         clave: p.id,
         fecha: p.pagadoEl,
-        concepto: soloExtras
-          ? `Extra: ${extrasPagados.map((x) => x.concepto).join(", ")}`
-          : `Expensa ${nombrePeriodo(p.periodo)}`,
+        concepto: p.soloExtras
+          ? `Extras: ${extrasPagados.map((x) => x.concepto).join(", ")}`
+          : `Expensa ${nombrePeriodo(p.periodo)}` +
+            (extrasPagados.length > 0 ? ` + ${extrasPagados.map((x) => x.concepto).join(", ")}` : ""),
         metodo: p.metodo,
         monto: p.monto + p.mora,
       };
@@ -241,7 +238,7 @@ export default function MiEstadoCuentaPage() {
 
       {pago && (
         <PagarDeudaModal
-          key={pago.idDeuda}
+          key={pago.idsDeudas.join()}
           pago={pago}
           saldoFavor={saldoFavor}
           onClose={() => setPago(null)}
