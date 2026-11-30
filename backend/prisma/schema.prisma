@@ -24,31 +24,33 @@ model audit_log_entries {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model custom_oauth_providers {
-  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  provider_type           String
-  identifier              String    @unique
-  name                    String
-  client_id               String
-  client_secret           String
-  acceptable_client_ids   String[]  @default([])
-  scopes                  String[]  @default([])
-  pkce_enabled            Boolean   @default(true)
-  attribute_mapping       Json      @default("{}")
-  authorization_params    Json      @default("{}")
-  enabled                 Boolean   @default(true)
-  email_optional          Boolean   @default(false)
-  issuer                  String?
-  discovery_url           String?
-  skip_nonce_check        Boolean   @default(false)
-  cached_discovery        Json?
-  discovery_cached_at     DateTime? @db.Timestamptz(6)
-  authorization_url       String?
-  token_url               String?
-  userinfo_url            String?
-  jwks_uri                String?
-  created_at              DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at              DateTime  @default(now()) @db.Timestamptz(6)
-  custom_claims_allowlist String[]  @default([])
+  id                        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_type             String
+  identifier                String    @unique
+  name                      String
+  client_id                 String
+  client_secret             String
+  acceptable_client_ids     String[]  @default([])
+  scopes                    String[]  @default([])
+  pkce_enabled              Boolean   @default(true)
+  attribute_mapping         Json      @default("{}")
+  authorization_params      Json      @default("{}")
+  enabled                   Boolean   @default(true)
+  email_optional            Boolean   @default(false)
+  issuer                    String?
+  discovery_url             String?
+  skip_nonce_check          Boolean   @default(false)
+  cached_discovery          Json?
+  discovery_cached_at       DateTime? @db.Timestamptz(6)
+  authorization_url         String?
+  token_url                 String?
+  userinfo_url              String?
+  jwks_uri                  String?
+  created_at                DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime  @default(now()) @db.Timestamptz(6)
+  custom_claims_allowlist   String[]  @default([])
+  client_auth_method        String    @default("client_secret")
+  client_assertion_audience String?
 
   @@index([created_at])
   @@index([enabled])
@@ -981,23 +983,28 @@ model pago_expensa {
 
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model pago_personal {
-  id                    BigInt    @id @default(autoincrement())
+  id                    BigInt          @id @default(autoincrement())
   id_personal           BigInt
-  monto                 Decimal   @db.Decimal(10, 2)
-  fecha                 DateTime  @default(dbgenerated("CURRENT_DATE")) @db.Date
-  periodo               DateTime? @db.Date
-  metodo                String    @default("Efectivo") @db.VarChar(20)
-  referencia            String?   @db.VarChar(255)
-  estado                String    @default("Pagado") @db.VarChar(20)
-  comprobante_nombre    String?   @db.VarChar(255)
+  monto                 Decimal         @db.Decimal(10, 2)
+  fecha                 DateTime        @default(dbgenerated("CURRENT_DATE")) @db.Date
+  periodo               DateTime?       @db.Date
+  metodo                String          @default("Efectivo") @db.VarChar(20)
+  referencia            String?         @db.VarChar(255)
+  estado                String          @default("Pagado") @db.VarChar(20)
+  comprobante_nombre    String?         @db.VarChar(255)
   comprobante_contenido Bytes?
-  comprobante_mime      String?   @db.VarChar(100)
+  comprobante_mime      String?         @db.VarChar(100)
   comprobante_peso      BigInt?
-  created_at            DateTime  @default(now()) @db.Timestamptz(6)
+  created_at            DateTime        @default(now()) @db.Timestamptz(6)
   id_tipo_pago          BigInt
-  personal              personal  @relation(fields: [id_personal], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "pago_personal_id_personal_foreign")
-  tipo_pago             tipo_pago @relation(fields: [id_tipo_pago], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "pago_personal_id_tipo_pago_foreign")
+  id_sueldo             BigInt?
+  personal              personal        @relation(fields: [id_personal], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "pago_personal_id_personal_foreign")
+  pago_personal         pago_personal?  @relation("pago_personalTopago_personal", fields: [id_sueldo], references: [id], onUpdate: NoAction)
+  other_pago_personal   pago_personal[] @relation("pago_personalTopago_personal")
+  tipo_pago             tipo_pago       @relation(fields: [id_tipo_pago], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "pago_personal_id_tipo_pago_foreign")
 
+  @@unique([id_personal, periodo], map: "uq_sueldo_empleado_mes", where: raw("(id_tipo_pago = 1)"))
+  @@index([id_sueldo], map: "idx_pago_personal_sueldo")
   @@schema("public")
 }
 

@@ -24,7 +24,7 @@ export class ExportarSaldosDto extends FormatoDto {
   busqueda?: string;
 
   @IsOptional()
-  @IsIn(['departamento', 'responsable', 'categoria', 'sinPagar', 'adeudado', 'mora', 'saldoTotal'], {
+  @IsIn(['departamento', 'responsable', 'categoria', 'sinPagar', 'adeudado', 'mora', 'aFavor', 'saldoTotal'], {
     message: 'El campo de orden no es válido.',
   })
   orden?: string;

@@ -99,7 +99,7 @@ export default function CopropietariosPage() {
   const [cargando, setCargando] = useState(true);
   const [mensajeExito, setMensajeExito] = useState("");
 
-  const [form, setForm] = useState({
+  const formVacio = {
     nombres: "",
     apellidoPaterno: "",
     apellidoMaterno: "",
@@ -110,7 +110,10 @@ export default function CopropietariosPage() {
     estado: "Activo" as Estado,
     sexo: "" as "" | "M" | "F",
     fecha_de_nacimiento: "",
-  });
+  };
+  const [form, setForm] = useState(formVacio);
+  // Datos con los que se abrió la edición: solo se validan y envían los campos que cambian
+  const [formOriginal, setFormOriginal] = useState(formVacio);
 
   const recargarCopropietarios = async () => {
     const res = await fetch(`${API_URL}/copropietarios`, {
@@ -180,11 +183,8 @@ export default function CopropietariosPage() {
   }, [busqueda, copropietarios]);
 
   const limpiarFormulario = () => {
-    setForm({
-      nombres: "", apellidoPaterno: "", apellidoMaterno: "",
-      ci: "", correo: "", telefono: "", departamento: "", estado: "Activo",
-      sexo: "", fecha_de_nacimiento: "",
-    });
+    setForm(formVacio);
+    setFormOriginal(formVacio);
     setEditando(null);
     setDeptoOriginal("");
     setErrores([]);
@@ -200,14 +200,20 @@ export default function CopropietariosPage() {
     setMostrarFormulario(false);
   };
 
+  // Al crear se valida todo; al editar, solo lo que se modificó
+  const cambio = (campo: keyof typeof form) =>
+    editando === null || String(form[campo]).trim() !== String(formOriginal[campo]).trim();
+
   const validar = (): string[] => {
     const problemas: string[] = [];
 
-    if (!form.nombres.trim()) problemas.push("El nombre es obligatorio.");
-    if (!form.apellidoPaterno.trim()) problemas.push("El apellido paterno es obligatorio.");
-    if (!form.departamento.trim()) problemas.push("Debes seleccionar un departamento.");
+    if (cambio("nombres") && !form.nombres.trim()) problemas.push("El nombre es obligatorio.");
+    if (cambio("apellidoPaterno") && !form.apellidoPaterno.trim()) problemas.push("El apellido paterno es obligatorio.");
+    if (cambio("departamento") && !form.departamento.trim()) problemas.push("Debes seleccionar un departamento.");
 
-    if (!CI_REGEX.test(form.ci.trim())) {
+    if (!cambio("ci")) {
+      // sin cambios
+    } else if (!CI_REGEX.test(form.ci.trim())) {
       problemas.push("El CI debe tener solo números (5 a 10 dígitos).");
     } else {
       const duplicadoCI = copropietarios.some(
@@ -216,7 +222,9 @@ export default function CopropietariosPage() {
       if (duplicadoCI) problemas.push("Ya existe un copropietario registrado con ese CI.");
     }
 
-    if (!CORREO_REGEX.test(form.correo.trim())) {
+    if (!cambio("correo")) {
+      // sin cambios
+    } else if (!CORREO_REGEX.test(form.correo.trim())) {
       problemas.push("El correo electrónico no tiene un formato válido.");
     } else {
       const duplicadoCorreo = copropietarios.some(
@@ -225,15 +233,17 @@ export default function CopropietariosPage() {
       if (duplicadoCorreo) problemas.push("Ya existe un copropietario registrado con ese correo.");
     }
 
-    if (!TELEFONO_REGEX.test(form.telefono.trim())) {
+    if (cambio("telefono") && !TELEFONO_REGEX.test(form.telefono.trim())) {
       problemas.push("El teléfono debe tener solo números (7 a 15 dígitos).");
     }
 
-    if (!form.sexo) {
+    if (cambio("sexo") && !form.sexo) {
       problemas.push("Debes seleccionar el sexo.");
     }
 
-    if (!form.fecha_de_nacimiento) {
+    if (!cambio("fecha_de_nacimiento")) {
+      // sin cambios
+    } else if (!form.fecha_de_nacimiento) {
       problemas.push("La fecha de nacimiento es obligatoria.");
     } else {
       const fecha = new Date(form.fecha_de_nacimiento);
@@ -259,24 +269,37 @@ export default function CopropietariosPage() {
     try {
       // MODO EDICIÓN → PATCH
       if (editando !== null) {
+        // Solo los campos modificados: así se puede cambiar, por ejemplo, solo el nombre
+        const cambios = {
+          ...(cambio("ci") && { ci: form.ci.trim() }),
+          ...(cambio("nombres") && { nombres: form.nombres.trim() }),
+          ...(cambio("apellidoPaterno") && { apellido_paterno: form.apellidoPaterno.trim() }),
+          ...(cambio("apellidoMaterno") && { apellido_materno: form.apellidoMaterno.trim() }),
+          ...(cambio("correo") && { email: form.correo.trim() }),
+          ...(cambio("telefono") && { telefono: form.telefono.trim() }),
+          ...(cambio("sexo") && { sexo: form.sexo }),
+          ...(cambio("fecha_de_nacimiento") && { fecha_de_nacimiento: form.fecha_de_nacimiento }),
+          ...(cambio("estado") && { estatus: form.estado === "Activo" }),
+          // Si no cambia, no se envía: evita cerrar sus otros departamentos
+          ...(cambio("departamento") && {
+            id_departamento: Number(form.departamento),
+            // El que se reemplaza; sus otros departamentos se conservan
+            ...(deptoOriginal && { id_departamento_anterior: Number(deptoOriginal) }),
+          }),
+        };
+
+        if (Object.keys(cambios).length === 0) {
+          cancelar();
+          return;
+        }
+
         const res = await fetch(`${API_URL}/copropietarios/${editando}`, {
           method: "PATCH",
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${getToken()}`,
           },
-          body: JSON.stringify({
-            ci: form.ci.trim(),
-            nombres: form.nombres.trim(),
-            apellido_paterno: form.apellidoPaterno.trim(),
-            apellido_materno: form.apellidoMaterno.trim() || undefined,
-            email: form.correo.trim(),
-            telefono: form.telefono.trim(),
-            sexo: form.sexo,
-            fecha_de_nacimiento: form.fecha_de_nacimiento,
-            estatus: form.estado === "Activo",
-            id_departamento: Number(form.departamento),
-          }),
+          body: JSON.stringify(cambios),
         });
 
         const data: ApiErrorResponse = await res.json();
@@ -331,8 +354,8 @@ export default function CopropietariosPage() {
     }
   };
 
-  const editar = (item: Copropietario) => {
-    setForm({
+  const editar = async (item: Copropietario) => {
+    const datos: typeof formVacio = {
       nombres: item.nombres,
       apellidoPaterno: item.apellidoPaterno,
       apellidoMaterno: item.apellidoMaterno,
@@ -343,7 +366,24 @@ export default function CopropietariosPage() {
       estado: item.estado,
       sexo: (item.sexo as "" | "M" | "F") || "",
       fecha_de_nacimiento: item.fecha_de_nacimiento || "",
-    });
+    };
+
+    // La lista trae el CI y el teléfono enmascarados (***123): se piden los reales para editarlos
+    try {
+      const res = await fetch(`${API_URL}/copropietarios/${item.id}`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
+      if (res.ok) {
+        const real: { ci?: string | null; telefono?: string | null } = await res.json();
+        if (real.ci) datos.ci = String(real.ci);
+        if (real.telefono) datos.telefono = String(real.telefono);
+      }
+    } catch (e) {
+      console.error("No se pudieron cargar los datos completos:", e);
+    }
+
+    setForm(datos);
+    setFormOriginal(datos);
     setEditando(item.id);
     setDeptoOriginal(item.idDepartamento);
     setErrores([]);

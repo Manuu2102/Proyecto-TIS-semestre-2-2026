@@ -138,16 +138,6 @@ export default function InquilinosPage() {
     cargar();
   }, []);
 
-  // Un departamento con inquilino activo no se ofrece (salvo el del que se está editando)
-  const departamentosDisponibles = useMemo(() => {
-    const conInquilino = new Set(
-      items
-        .filter((x) => x.estado === "Activo" && x.ocupacionActiva && x.id !== editing?.id)
-        .map((x) => x.idDepartamento)
-    );
-    return departamentos.filter((d) => !conInquilino.has(d.id));
-  }, [departamentos, items, editing]);
-
   const filtered = useMemo(() => {
     const texto = query.toLowerCase();
     return items.filter((x) =>
@@ -384,7 +374,7 @@ export default function InquilinosPage() {
         <InquilinoForm
           key={editing?.id ?? "nuevo"}
           initial={editing}
-          departamentos={departamentosDisponibles}
+          departamentos={departamentos}
           onSave={save}
           onCancel={cerrarModal}
         />

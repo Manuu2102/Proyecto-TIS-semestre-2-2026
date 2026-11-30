@@ -79,6 +79,7 @@ type Fila = {
   sinPagar: number;
   adeudado: number;
   mora: number;
+  aFavor: number; // pagos anticipados aún sin usar
   saldoTotal: number;
   estado: EstadoDepto;
 };
@@ -90,6 +91,7 @@ type Campo =
   | "sinPagar"
   | "adeudado"
   | "mora"
+  | "aFavor"
   | "saldoTotal";
 
 const METODOS = ["QR"];
@@ -463,6 +465,7 @@ function filaDe(
     sinPagar: pendientes.length,
     adeudado,
     mora,
+    aFavor: r2(aFavor),
     saldoTotal: r2(adeudado + mora - aFavor),
     estado,
   };
@@ -497,6 +500,8 @@ function valorOrden(fila: Fila, campo: Campo): string | number {
       return fila.adeudado;
     case "mora":
       return fila.mora;
+    case "aFavor":
+      return fila.aFavor;
     default:
       return fila.saldoTotal;
   }
@@ -625,8 +630,6 @@ export default function PagosPage() {
   const [pagoDepto, setPagoDepto] = useState("");
   const [pagoMonto, setPagoMonto] = useState("");
   const [pagoFecha, setPagoFecha] = useState("");
-  const [pagoMetodo, setPagoMetodo] = useState(METODOS[0]);
-  const [pagoRef, setPagoRef] = useState("");
   const [guardandoPago, setGuardandoPago] = useState(false);
   const [errorPago, setErrorPago] = useState("");
   const [recibo, setRecibo] = useState<Recibo | null>(null);
@@ -700,8 +703,12 @@ export default function PagosPage() {
 
   const sumar = (
     filas: Fila[],
-    campo: "adeudado" | "mora" | "saldoTotal"
+    campo: "adeudado" | "mora" | "aFavor" | "saldoTotal"
   ) => r2(filas.reduce((suma, fila) => suma + fila[campo], 0));
+
+  // Lo que falta pagar: el saldo a favor de un departamento no descuenta la deuda de otro
+  const sumarPendiente = (filas: Fila[]) =>
+    r2(filas.reduce((suma, fila) => suma + Math.max(fila.saldoTotal, 0), 0));
 
   const categoriasPresentes = (["A", "B", "C"] as Categoria[]).filter(
     (categoria) =>
@@ -718,13 +725,14 @@ export default function PagosPage() {
       .filter(Boolean)
       .join(" · ") || "Sin filtros";
 
-  const saldoTxt = (numero: number) =>
-    numero < 0 ? (
-      <span style={{ color: "#56704F", fontWeight: 600 }}>
-        A favor {bs(-numero)}
-      </span>
+  // El saldo a favor va en su propia columna: aquí solo lo que falta pagar (nunca negativo)
+  const saldoTxt = (numero: number) => bs(Math.max(numero, 0));
+
+  const aFavorTxt = (numero: number) =>
+    numero > 0 ? (
+      <span style={{ color: "#56704F", fontWeight: 600 }}>{bs(numero)}</span>
     ) : (
-      bs(numero)
+      "—"
     );
 
   // Validación de regla
@@ -960,8 +968,6 @@ export default function PagosPage() {
     setExito("");
     setPagoPaso("form");
     setPagoFecha(hoyISO());
-    setPagoMetodo(METODOS[0]);
-    setPagoRef("");
     setErrorPago("");
     setRecibo(null);
     setPagoDepto("");
@@ -1015,8 +1021,9 @@ export default function PagosPage() {
         expensa,
         monto: montoNum,
         fecha: pagoFecha,
-        metodo: pagoMetodo,
-        referencia: pagoRef.trim(),
+        // El admin ya no elige método ni referencia: se registra con el método del sistema
+        metodo: METODOS[0],
+        referencia: "",
         usuario: readNombre(),
       });
 
@@ -1399,7 +1406,8 @@ export default function PagosPage() {
                     {th("sinPagar", "Expensas no pagadas")}
                     {th("adeudado", "Monto adeudado")}
                     {th("mora", "Mora acumulada")}
-                    {th("saldoTotal", "Saldo total")}
+                    {th("aFavor", "Saldo a favor")}
+                    {th("saldoTotal", "Monto total")}
                     <th>Estado</th>
                     <th>Acciones</th>
                   </tr>
@@ -1425,6 +1433,7 @@ export default function PagosPage() {
                       <td>
                         {fila.mora > 0 ? bs(fila.mora) : "—"}
                       </td>
+                      <td>{aFavorTxt(fila.aFavor)}</td>
                       <td>
                         <strong>{saldoTxt(fila.saldoTotal)}</strong>
                       </td>
@@ -1470,10 +1479,9 @@ export default function PagosPage() {
                         </td>
                         <td>{bs(sumar(filasCategoria, "adeudado"))}</td>
                         <td>{bs(sumar(filasCategoria, "mora"))}</td>
+                        <td>{aFavorTxt(sumar(filasCategoria, "aFavor"))}</td>
                         <td>
-                          {saldoTxt(
-                            sumar(filasCategoria, "saldoTotal")
-                          )}
+                          {saldoTxt(sumarPendiente(filasCategoria))}
                         </td>
                         <td colSpan={2} />
                       </tr>
@@ -1489,7 +1497,8 @@ export default function PagosPage() {
                     <td colSpan={4}>Total adeudado</td>
                     <td>{bs(sumar(filtradas, "adeudado"))}</td>
                     <td>{bs(sumar(filtradas, "mora"))}</td>
-                    <td>{saldoTxt(sumar(filtradas, "saldoTotal"))}</td>
+                    <td>{aFavorTxt(sumar(filtradas, "aFavor"))}</td>
+                    <td>{saldoTxt(sumarPendiente(filtradas))}</td>
                     <td colSpan={2} />
                   </tr>
                 </tfoot>
@@ -1853,67 +1862,36 @@ export default function PagosPage() {
                   </table>
                 </div>
 
-                <p
-                  style={{
-                    fontSize: 11,
-                    color: "#9a918b",
-                    margin: "8px 0 14px",
-                  }}
-                >
-                  El pago se aplica a la expensa pendiente más antigua
-                  ({nombrePeriodo(masAntigua.periodo)}).
-                </p>
+                {/* Monto y fecha fijos: se paga el total de la expensa más antigua, con fecha de hoy */}
+                <div className="rp-resumen">
+                  <div className="rp-total">
+                    <span>Monto a pagar</span>
+                    <strong>
+                      {bs(masAntigua.montoRestante + masAntigua.moraRestante)}
+                    </strong>
+                    <small>
+                      Expensa {bs(masAntigua.montoRestante)}
+                      {masAntigua.moraRestante > 0
+                        ? ` + mora ${bs(masAntigua.moraRestante)}`
+                        : " · sin mora"}
+                    </small>
+                  </div>
 
-                <div className="form-grid">
-                  <label className="field">
-                    <span>
-                      Monto pagado (Bs.) <b>*</b>
-                    </span>
-                    <input
-                      value={pagoMonto}
-                      inputMode="decimal"
-                      onChange={(e) => setPagoMonto(e.target.value)}
-                      placeholder="Ej. 400,00"
-                    />
-                  </label>
-
-                  <label className="field">
-                    <span>
-                      Fecha de pago <b>*</b>
-                    </span>
-                    <input
-                      type="date"
-                      max={hoyISO()}
-                      value={pagoFecha}
-                      onChange={(e) => setPagoFecha(e.target.value)}
-                    />
-                  </label>
-
-                  <label className="field">
-                    <span>
-                      Método de pago <b>*</b>
-                    </span>
-                    <select
-                      value={pagoMetodo}
-                      onChange={(e) => setPagoMetodo(e.target.value)}
-                    >
-                      {METODOS.map((metodo) => (
-                        <option key={metodo} value={metodo}>
-                          {metodo}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="field">
-                    <span>Referencia</span>
-                    <input
-                      value={pagoRef}
-                      onChange={(e) => setPagoRef(e.target.value)}
-                      placeholder="N.º de operación (opcional)"
-                    />
-                  </label>
+                  <div className="rp-datos">
+                    <div>
+                      <span>Expensa</span>
+                      <b>{nombrePeriodo(masAntigua.periodo)}</b>
+                    </div>
+                    <div>
+                      <span>Fecha de pago</span>
+                      <b>{fechaCorta(pagoFecha)} · hoy</b>
+                    </div>
+                  </div>
                 </div>
+
+                <p className="rp-nota">
+                  Se paga el total de la expensa pendiente más antigua y se registra con la fecha de hoy.
+                </p>
 
                 {mensajeMonto && (
                   <div
@@ -2015,10 +1993,8 @@ export default function PagosPage() {
               </div>
 
               <div style={FILA}>
-                <span>Fecha · Método</span>
-                <strong>
-                  {fechaCorta(pagoFecha)} · {pagoMetodo}
-                </strong>
+                <span>Fecha de pago</span>
+                <strong>{fechaCorta(pagoFecha)}</strong>
               </div>
 
               {errorPago && (

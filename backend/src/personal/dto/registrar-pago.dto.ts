@@ -15,7 +15,8 @@ export class RegistrarPagoDto {
   @Allow()
   monto?: string | number;
 
-  // YYYY-MM-DD
+  // Obsoleto: se acepta para no romper clientes anteriores, pero se ignora.
+  // El pago siempre se registra con la fecha de hoy.
   @Allow()
   fecha?: string;
 

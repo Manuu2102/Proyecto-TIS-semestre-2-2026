@@ -47,6 +47,9 @@ export type PagoBackend = {
   tiene_comprobante?: boolean;
   created_at?: string;
   tipo_pago?: { nombre: string };
+  descuento?: number; // sueldo pagado: anticipos descontados
+  bruto?: number; // sueldo pagado: neto + descuento
+  id_sueldo?: string | null; // anticipo: sueldo que lo descontó
 };
 
 export type EmpleadoForm = Omit<Empleado, 'id' | 'fechaRegistro' | 'activo' | 'historial_personal'>;
@@ -62,7 +65,7 @@ export type Anticipo = {
 };
 
 export type TipoMovimiento = 'Pago' | 'Anticipo';
-export type EstadoMovimiento = 'Pagado' | 'Por descontar' | 'Descontado';
+export type EstadoMovimiento = 'Pendiente' | 'Pagado' | 'Por descontar' | 'Descontado';
 export type Comprobante = { nombre: string; tipo: string; url: string };
 
 export type MovimientoPago = {
@@ -75,15 +78,43 @@ export type MovimientoPago = {
   metodo: MetodoPago;
   estado: EstadoMovimiento;
   comprobante: Comprobante | null; // url se carga al abrirlo (obtenerComprobante)
+  bruto: number; // sueldo: salario del mes; anticipo: = monto
+  descuento: number; // sueldo pagado: anticipos que se le descontaron
 };
 
+/** Pago anticipado (los sueldos se generan y se pagan aparte). La fecha la pone el backend. */
 export type NuevoMovimientoPago = {
   empleadoId: number;
   tipo: TipoMovimiento;
   monto: number;
-  fecha: string;
   metodo: MetodoPago;
   archivo: File;
+};
+
+/** Sueldo generado sin pagar, con los anticipos que se le descontarán. */
+export type SueldoPendiente = {
+  id: string;
+  idPersonal: string;
+  empleado: string;
+  cargo: string;
+  periodo: string; // "2026-11"
+  generado: string;
+  bruto: number; // salario del mes
+  anticipos: { id: string; monto: number; fecha: string }[];
+  descuento: number;
+  neto: number; // lo que se paga (fijo)
+  puedePagar: boolean; // false si el empleado tiene un sueldo más antiguo sin pagar
+};
+
+/** GET /personal/sueldos: día y mes según el reloj del backend (simulado en pruebas). */
+export type EstadoSueldos = {
+  hoy: string; // "2026-11-30"
+  periodo: string; // "2026-11"
+  mes: string; // "noviembre 2026"
+  empleadosActivos: number;
+  faltantes: number;
+  generado: boolean;
+  pendientes: SueldoPendiente[];
 };
 
 export const PORCENTAJE_MAX_ANTICIPO = 0.5;
@@ -191,7 +222,7 @@ export async function eliminarEmpleado(id: number): Promise<void> {
 const aFecha = (v?: string | null) => (v ? v.split('T')[0] : '');
 const aMetodo = (v: string): MetodoPago => (v === 'Transferencia' ? 'Transferencia' : 'Efectivo');
 const aEstado = (v: string): EstadoMovimiento =>
-  v === 'Por descontar' || v === 'Descontado' ? v : 'Pagado';
+  v === 'Por descontar' || v === 'Descontado' || v === 'Pendiente' ? v : 'Pagado';
 
 function aMovimiento(m: PagoBackend): MovimientoPago {
   const esAnticipo = m.tipo_pago?.nombre === 'Anticipo';
@@ -208,6 +239,8 @@ function aMovimiento(m: PagoBackend): MovimientoPago {
     comprobante: m.tiene_comprobante
       ? { nombre: m.comprobante_nombre || 'comprobante', tipo: m.comprobante_mime || 'application/pdf', url: `/personal/pagos/${m.id}/comprobante` }
       : null,
+    bruto: Number(m.bruto ?? m.monto),
+    descuento: Number(m.descuento ?? 0),
   };
 }
 
@@ -233,10 +266,24 @@ export async function registrarMovimientoPago(d: NuevoMovimientoPago): Promise<M
   form.append('id_personal', String(d.empleadoId));
   form.append('tipo_pago', d.tipo === 'Anticipo' ? 'Anticipo' : 'Sueldo');
   form.append('monto', d.monto.toFixed(2));
-  form.append('fecha', d.fecha);
   form.append('metodo', d.metodo);
   form.append('comprobante', d.archivo);
   return aMovimiento(await apiPostForm<PagoBackend>('/personal/pagos', form));
+}
+
+// ---------------- Sueldos (se generan cada mes, como las expensas) ----------------
+
+export const cargarEstadoSueldos = () => api<EstadoSueldos>('/personal/sueldos');
+
+export const generarSueldos = () =>
+  apiPost<{ periodo: string; mes: string; creados: number }>('/personal/sueldos/generar');
+
+/** El monto es fijo (salario − anticipos): solo se envía el método y el comprobante. */
+export async function pagarSueldo(idSueldo: string, metodo: MetodoPago, archivo: File) {
+  const form = new FormData();
+  form.append('metodo', metodo);
+  form.append('comprobante', archivo);
+  return aMovimiento(await apiPostForm<PagoBackend>(`/personal/sueldos/${idSueldo}/pagar`, form));
 }
 
 /** Descarga el comprobante con el token y devuelve una URL local para verlo. Liberar con URL.revokeObjectURL. */

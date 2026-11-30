@@ -653,6 +653,8 @@ export class ExpensasService {
         periodo: periodoDe(d.fecha_vencimiento),
         vence: momentoLaPaz(d.fecha_vencimiento),
         desglose: conceptos.lineas,
+        // Deuda solo de extras (la expensa del mes ya estaba pagada o no se generó)
+        soloExtras: !d.monto.gt(0) && d.pago_expensa_extra.length > 0,
         monto: conceptos.total.toNumber(),
         mora: d.monto_mora.toNumber(),
         total: conceptos.total.plus(d.monto_mora).toNumber(),
@@ -705,12 +707,16 @@ export class ExpensasService {
 
     return pagadas.map((p) => {
       const factura = p.factura_pago_expensa[0];
+      const conceptos = conceptosDe(p);
       return {
         id: p.id.toString(),
         departamento: numeros.get(p.id_departamento)!,
         periodo: periodoDe(p.fecha_vencimiento),
         vence: momentoLaPaz(p.fecha_vencimiento),
-        monto: conceptosDe(p).total.toNumber(),
+        // Expensa y extras pagados, con su concepto
+        desglose: conceptos.lineas,
+        soloExtras: !p.monto.gt(0) && p.pago_expensa_extra.length > 0,
+        monto: conceptos.total.toNumber(),
         mora: p.monto_mora.toNumber(),
         pagadoEl: factura ? factura.fecha_pago.toISOString().slice(0, 10) : '',
         metodo: metodoTexto(factura),
