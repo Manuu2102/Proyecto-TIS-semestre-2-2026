@@ -3,7 +3,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { generarPdf, filaTabla, ANCHO_TABLA, type LineaPdf } from '../lib/exportar.js';
 import { generarExcel } from '../lib/excel.js';
-import { MESES, TIPO_XLSX, aFecha, bs, fechaCorta, isoDia } from '../lib/formato.js';
+import { MESES, TIPO_XLSX, aFecha, bs, fechaCorta, hoyISO, isoDia } from '../lib/formato.js';
 import { datosEmision } from '../lib/emision.js';
 import { FiltrosReporteDto } from './dto/reporte.dto.js';
 
@@ -171,7 +171,7 @@ export class ReportesService {
       `Monto: ${r.filtros.monto_min !== null ? bs(r.filtros.monto_min) : 'sin mínimo'} a ${r.filtros.monto_max !== null ? bs(r.filtros.monto_max) : 'sin máximo'}`,
     ];
 
-    return this.archivo(formato, `reporte-ingresos-gastos-${new Date().toISOString().slice(0, 10)}`, {
+    return this.archivo(formato, `reporte-ingresos-gastos-${hoyISO()}`, {
       hoja: 'Ingresos y gastos',
       edificio,
       titulo: 'Reporte de ingresos y gastos',

@@ -54,7 +54,7 @@ export type FilaHistorial = {
   fecha: string;
   departamento: number | null;
   monto: number;
-  origen: string; // "Pago por QR" o "Registrado por la administración"
+  origen: string; // "Pago por QR o transferencia" o "Registrado por la administración"
   estado: EstadoPeticion;
   motivo: string | null;
 };
@@ -69,7 +69,7 @@ export function armarHistorial(d: MisAnticipos): FilaHistorial[] {
     fecha: p.enviada.slice(0, 10),
     departamento: p.departamento,
     monto: p.total,
-    origen: "Pago por QR",
+    origen: "Pago por QR o transferencia",
     estado: p.estado,
     motivo: p.motivo_rechazo,
   }));

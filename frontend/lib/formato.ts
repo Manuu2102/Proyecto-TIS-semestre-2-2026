@@ -1,3 +1,5 @@
+import { ahora } from "./reloj"
+
 /** Monto en bolivianos: 3500 → "Bs. 3.500,00" */
 export const formatoBs = (monto: number) =>
   `Bs. ${monto.toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -6,9 +8,9 @@ export const formatoBs = (monto: number) =>
 export const fechaCorta = (iso: string) =>
   iso ? iso.slice(0, 10).split('-').reverse().join('/') : ''
 
-/** Fecha de hoy en hora local (YYYY-MM-DD). No usa toISOString para evitar el desfase UTC. */
+/** Fecha de hoy (YYYY-MM-DD) según el reloj del sistema (el de Ajustes, si está simulado). No usa toISOString para evitar el desfase UTC. */
 export function hoyISO() {
-  const d = new Date()
+  const d = ahora()
   const dos = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`
 }

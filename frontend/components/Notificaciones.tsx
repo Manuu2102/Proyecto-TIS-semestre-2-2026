@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ahora } from "../lib/reloj";
 import { useRouter } from "next/navigation";
 import { BellIcon } from "./Icons";
 import { api } from "@/lib/api";
@@ -59,7 +60,7 @@ function guardarLeidas(ids: Set<string>, vigentes: Notificacion[]) {
 }
 
 function hace(iso: string) {
-  const ms = Date.now() - new Date(iso).getTime();
+  const ms = ahora().getTime() - new Date(iso).getTime(); // reloj del sistema (Ajustes)
   if (ms < 0) {
     return `vence el ${new Date(iso).toLocaleDateString("es-BO", { day: "numeric", month: "short" })}`;
   }

@@ -1,6 +1,7 @@
 "use client";
 import { ChangeEvent, useEffect, useState } from "react";
 import { DashboardLayout } from "../../../components/DashboardLayout";
+import { BuildingIcon, CameraIcon, CheckIcon, CreditCardIcon, FileIcon, LayoutIcon, WalletIcon } from "../../../components/Icons";
 import { bs, cargarQrApi, fechaLarga } from "../../../lib/mi-cuenta";
 import {
   ESTADOS_ANTICIPO,
@@ -14,7 +15,14 @@ import {
 const MONTO_REGEX = /^\d+(\.\d{1,2})?$/;
 const NOTA: React.CSSProperties = { color: "#9a918b", fontSize: 11 };
 
-// Pagos anticipados: el residente paga por QR un monto a cuenta de sus expensas y envía
+// Igual que en el pago de expensas: el método solo decide si se muestra el QR (no se envía al backend)
+type Metodo = "qr" | "transferencia";
+const METODOS: { valor: Metodo; texto: string }[] = [
+  { valor: "qr", texto: "Pago con QR" },
+  { valor: "transferencia", texto: "Transferencia bancaria" },
+];
+
+// Pagos anticipados: el residente paga por QR o transferencia un monto a cuenta de sus expensas y envía
 // la foto del comprobante. Cuando la administración lo aprueba queda como saldo a favor.
 export default function MisAnticiposPage() {
   const [qr, setQr] = useState<string | null>(null);
@@ -26,6 +34,7 @@ export default function MisAnticiposPage() {
   const [version, setVersion] = useState(0);
 
   const [idDepartamento, setIdDepartamento] = useState("");
+  const [metodo, setMetodo] = useState<Metodo | "">("");
   const [monto, setMonto] = useState("");
   const [foto, setFoto] = useState<File | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -83,6 +92,7 @@ export default function MisAnticiposPage() {
     setError("");
     setAviso("");
     if (!idDepartamento) return setError("Elige el departamento.");
+    if (!metodo) return setError("Elige el método de pago.");
     const texto = monto.trim().replace(",", ".");
     if (!MONTO_REGEX.test(texto) || Number(texto) <= 0) {
       return setError("Ingresa un monto mayor a 0, con máximo 2 decimales.");
@@ -108,7 +118,7 @@ export default function MisAnticiposPage() {
       <div className="page-header">
         <div>
           <h1>Pagos anticipados</h1>
-          <p>Paga por adelantado con el QR del edificio. Lo aprobado queda como saldo a favor y se usa para tus expensas.</p>
+          <p>Paga por adelantado con el QR del edificio o por transferencia bancaria. Lo aprobado queda como saldo a favor y se usa para tus expensas.</p>
         </div>
       </div>
 
@@ -116,9 +126,11 @@ export default function MisAnticiposPage() {
 
       <div className="metric-row">
         <div className="metric-card">
+          <div className="metric-icon"><WalletIcon size={20} /></div>
           <div><span>Saldo a favor</span><strong>{saldo === null ? "…" : bs(saldo)}</strong></div>
         </div>
         <div className="metric-card">
+          <div className="metric-icon soft"><FileIcon size={20} /></div>
           <div>
             <span>En revisión</span>
             <strong>{historial ? historial.filter((f) => f.estado === "en_revision").length : "…"}</strong>
@@ -130,23 +142,70 @@ export default function MisAnticiposPage() {
         <div className="panel-toolbar">
           <div>
             <h3>Solicitar pago anticipado</h3>
-            <p>1. Paga el monto con el QR. 2. Sube la foto del comprobante. 3. Espera la aprobación.</p>
+            <p>Lo que envíes llega a la administración; al aprobarse se suma a tu saldo a favor.</p>
           </div>
         </div>
 
-        <div style={{ display: "flex", gap: 24, flexWrap: "wrap", padding: "0 20px 20px" }}>
-          <div style={{ flex: "0 0 220px", textAlign: "center" }}>
-            {qr ? (
-              // eslint-disable-next-line @next/next/no-img-element -- blob: del QR, no lo optimiza Next
-              <img src={qr} alt="QR de cobro del edificio" style={{ width: 220, height: 220, objectFit: "contain", borderRadius: 12, border: "1px solid var(--border)" }} />
-            ) : (
-              <div className="empty-state" style={{ width: 220, height: 220, display: "grid", placeItems: "center" }}>
-                {errorQr || "Cargando QR…"}
-              </div>
-            )}
+        <ol className="ant-pasos">
+          {["Elige cómo pagar", "Paga y guarda el comprobante", "Envía la foto y espera la aprobación"].map((t, i) => (
+            <li key={t}><b>{i + 1}</b><span>{t}</span></li>
+          ))}
+        </ol>
+
+        <div className="ant-cuerpo">
+          {/* Columna izquierda: método y cómo pagar */}
+          <div className="ant-col">
+            <p className="ant-titulo">Método de pago <b>*</b></p>
+            <div className="ant-metodos" role="radiogroup" aria-label="Método de pago">
+              {METODOS.map((m) => (
+                <button
+                  key={m.valor}
+                  type="button"
+                  role="radio"
+                  aria-checked={metodo === m.valor}
+                  className={`ant-metodo ${metodo === m.valor ? "activo" : ""}`}
+                  onClick={() => setMetodo(m.valor)}
+                >
+                  <span className="ant-metodo-icono">
+                    {m.valor === "qr" ? <LayoutIcon size={20} /> : <BuildingIcon size={20} />}
+                  </span>
+                  <span className="ant-metodo-texto">
+                    <strong>{m.texto}</strong>
+                    <small>{m.valor === "qr" ? "Escanea el QR del edificio" : "Desde tu banco o app bancaria"}</small>
+                  </span>
+                  <span className="ant-metodo-check">{metodo === m.valor && <CheckIcon size={14} />}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="ant-pago">
+              {metodo === "qr" ? (
+                qr ? (
+                  <>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- blob: del QR, no lo optimiza Next */}
+                    <img src={qr} alt="QR de cobro del edificio" className="ant-qr" />
+                    <small>Escanéalo con tu app bancaria y paga el monto que quieras adelantar.</small>
+                  </>
+                ) : (
+                  <small>{errorQr || "Cargando QR…"}</small>
+                )
+              ) : metodo === "transferencia" ? (
+                <>
+                  <span className="ant-pago-icono"><BuildingIcon size={26} /></span>
+                  <strong>Transferencia bancaria</strong>
+                  <small>Haz la transferencia por el monto que quieras adelantar y guarda la foto del comprobante.</small>
+                </>
+              ) : (
+                <>
+                  <span className="ant-pago-icono"><CreditCardIcon size={26} /></span>
+                  <small>Elige un método de pago para ver cómo pagar.</small>
+                </>
+              )}
+            </div>
           </div>
 
-          <div style={{ flex: "1 1 280px", display: "grid", gap: 14, alignContent: "start" }}>
+          {/* Columna derecha: datos del pago */}
+          <div className="ant-col ant-form">
             {error && <div className="alert alert-error">{error}</div>}
             {aviso && <div className="alert alert-success">{aviso}</div>}
 
@@ -161,29 +220,36 @@ export default function MisAnticiposPage() {
             </label>
 
             <label className="field">
-              <span>Monto pagado (Bs.) <b>*</b></span>
-              <input
-                type="number"
-                min="0.01"
-                step="0.01"
-                inputMode="decimal"
-                value={monto}
-                onChange={(e) => setMonto(e.target.value)}
-                placeholder="0.00"
-              />
+              <span>Monto pagado <b>*</b></span>
+              <div className="ant-monto">
+                <em>Bs.</em>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={monto}
+                  onChange={(e) => setMonto(e.target.value)}
+                  placeholder="0.00"
+                />
+              </div>
             </label>
 
-            <label className="field">
+            <div className="field">
               <span>Foto del comprobante <b>*</b></span>
-              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={elegirFoto} key={version} />
-              <small style={NOTA}>{foto ? foto.name : "PNG, JPG o WEBP, máximo 5 MB."}</small>
-            </label>
-
-            <div>
-              <button className="btn btn-primary" onClick={enviar} disabled={enviando || departamentos.length === 0}>
-                {enviando ? "Enviando…" : "Enviar petición"}
-              </button>
+              <label className={`ant-archivo ${foto ? "listo" : ""}`}>
+                <input type="file" accept="image/png,image/jpeg,image/webp" onChange={elegirFoto} key={version} />
+                <span className="ant-archivo-icono">{foto ? <CheckIcon size={18} /> : <CameraIcon size={18} />}</span>
+                <span className="ant-archivo-texto">
+                  <strong>{foto ? foto.name : "Subir foto del comprobante"}</strong>
+                  <small>{foto ? "Toca para cambiarla" : "PNG, JPG o WEBP · máximo 5 MB"}</small>
+                </span>
+              </label>
             </div>
+
+            <button className="btn btn-primary ant-enviar" onClick={enviar} disabled={enviando || departamentos.length === 0}>
+              {enviando ? "Enviando…" : "Enviar petición"}
+            </button>
           </div>
         </div>
       </section>
@@ -192,7 +258,7 @@ export default function MisAnticiposPage() {
         <div className="panel-toolbar">
           <div>
             <h3>Historial de pagos anticipados</h3>
-            <p>Tus peticiones por QR y los anticipos que registró la administración.</p>
+            <p>Tus peticiones por QR o transferencia y los anticipos que registró la administración.</p>
           </div>
         </div>
         {historial === null ? (

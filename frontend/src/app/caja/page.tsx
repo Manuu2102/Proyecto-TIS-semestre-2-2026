@@ -16,6 +16,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { ahora } from "../../../lib/reloj";
 import Link from "next/link";
 import { DashboardLayout } from "../../../components/DashboardLayout";
 import { Modal } from "../../../components/Modal";
@@ -81,7 +82,7 @@ function fechaCorta(iso: string) {
   return iso.split("-").reverse().join("/");
 }
 function hoyISO() {
-  const d = new Date();
+  const d = ahora();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 function readRol(): string {

@@ -108,7 +108,8 @@ function indexarContrarios<T extends ConAnulacion>(lista: T[]) {
 // =====================================================================
 
 function adaptarCaja(c: CajaRaw): Caja {
-  return { abierta: c.abierta, fecha: dia(c.fecha_apertura), monto: num(c.monto_apertura) };
+  // Sin saldo inicial: la caja arranca en 0 aunque una caja vieja tenga monto_apertura guardado
+  return { abierta: c.abierta, fecha: dia(c.fecha_apertura), monto: 0 };
 }
 
 function adaptarMovsCaja(lista: MovCajaRaw[]): MovCaja[] {

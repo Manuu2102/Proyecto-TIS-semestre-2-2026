@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { ahora } from "../../../lib/reloj";
 import { DashboardLayout } from "../../../components/DashboardLayout";
 import { CheckIcon, Icon } from "../../../components/Icons";
 import { PagarDeudaModal } from "../../../components/PagarDeudaModal";
@@ -106,7 +107,7 @@ export default function MiEstadoCuentaPage() {
     .sort((a, b) => b.fecha.localeCompare(a.fecha));
 
   const deudaTotal = pendientes.reduce((t, p) => t + p.total, 0);
-  const anio = new Date().getFullYear();
+  const anio = ahora().getFullYear();
   const pagosDelAnio = pagos.filter((p) => p.fecha.startsWith(String(anio)));
   const pagadoDelAnio = pagosDelAnio.reduce((t, p) => t + p.monto, 0);
 

@@ -17,6 +17,8 @@ import {
 import { ListarPeticionesDto } from './dto/peticion-pago.dto.js';
 import { MailService } from '../mail/mail.service.js';
 import { descifrar } from '../lib/cifrado.js';
+import { aFecha, hoyISO } from '../lib/formato.js';
+import { ahora } from './reloj.js';
 import {
   correoAnticipoAprobado,
   correoAnticipoRechazado,
@@ -178,6 +180,7 @@ export class PeticionesService {
           data: {
             id_pago_expensa: pago.id,
             id_usuario: idUsuario,
+            created_at: ahora(), // hora del sistema: con ella se calcula la mora al aprobar
             foto: Buffer.from(foto.buffer),
             foto_mime: foto.mimetype,
             foto_peso: BigInt(foto.size),
@@ -245,6 +248,7 @@ export class PeticionesService {
               data: {
                 id_pago_expensa: pago.id,
                 id_usuario: idUsuario,
+                created_at: ahora(), // hora del sistema: con ella se calcula la mora al aprobar
                 foto: Buffer.from(foto.buffer),
                 foto_mime: foto.mimetype,
                 foto_peso: BigInt(foto.size),
@@ -294,6 +298,7 @@ export class PeticionesService {
           id_departamento: idDepartamento,
           monto,
           id_usuario: idUsuario,
+          created_at: ahora(),
           foto: Buffer.from(foto.buffer),
           foto_mime: foto.mimetype,
           foto_peso: BigInt(foto.size),
@@ -362,7 +367,7 @@ export class PeticionesService {
         await usuarioEnTransaccion(tx, idAdmin);
         const { count } = await tx.peticion_pago.updateMany({
           where: { id: peticion.id, estado: 'en_revision' },
-          data: { estado: 'aprobada', id_usuario_revisor: idAdmin, fecha_revision: new Date() },
+          data: { estado: 'aprobada', id_usuario_revisor: idAdmin, fecha_revision: ahora() },
         });
         if (count === 0) throw new ConflictException('Esta petición ya fue revisada');
 
@@ -371,7 +376,7 @@ export class PeticionesService {
           await this.expensas.depositarFondosEnTx(tx, {
             idDepartamento: peticion.id_departamento!,
             monto: peticion.monto!,
-            fecha: new Date(),
+            fecha: aFecha(hoyISO()), // día según el reloj del sistema
             metodo: 'QR',
             referencia: `Petición #${peticion.id}`,
             idUsuario: idAdmin,
@@ -414,7 +419,7 @@ export class PeticionesService {
           estado: 'rechazada',
           motivo_rechazo: motivo.trim(),
           id_usuario_revisor: idAdmin,
-          fecha_revision: new Date(),
+          fecha_revision: ahora(),
         },
       });
       if (count === 0) throw new ConflictException('Esta petición ya fue revisada');

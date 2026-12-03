@@ -10,6 +10,7 @@ import { registrarAuditoria } from '../lib/auditoria.js';
 import { generarPdf, filaTabla, ANCHO_TABLA, type LineaPdf } from '../lib/exportar.js';
 import { generarExcel } from '../lib/excel.js';
 import { datosEmision } from '../lib/emision.js';
+import { ahora } from '../expensas/reloj.js';
 import { leerFecha, leerMonto, leerTexto, obligatorio } from '../lib/validacion.js';
 import {
   TIPO_XLSX,
@@ -98,7 +99,8 @@ export class CajaService {
       _sum: { monto: true },
     });
     const suma = (tipo: Tipo) => grupos.find((g) => g.tipo === tipo)?._sum.monto ?? CERO;
-    return (caja.monto_apertura ?? CERO).plus(suma('ENTRADA')).minus(suma('SALIDA'));
+    // Sin saldo inicial: el saldo es solo entradas − salidas (monto_apertura de cajas viejas se ignora)
+    return suma('ENTRADA').minus(suma('SALIDA'));
   }
 
   /** CAJ-AAAA-000001, correlativo por año. Se llama con el candado tomado. */
@@ -404,14 +406,14 @@ export class CajaService {
     const minimo = caja.monto_minimo;
     return {
       fecha_apertura: apertura,
-      monto_apertura: (caja.monto_apertura ?? CERO).toNumber(),
+      monto_apertura: 0, // ya no hay saldo inicial
       desde,
       fecha_corte: corte,
       saldo_inicial: saldoInicial.toNumber(),
       total_entradas: entradas.toNumber(),
       total_salidas: salidas.toNumber(),
       saldo_final: saldoFinal.toNumber(),
-      calculado_en: new Date().toISOString(),
+      calculado_en: ahora().toISOString(),
       sin_fondos: saldoFinal.isZero(),
       monto_minimo: minimo?.toNumber() ?? null,
       saldo_bajo: minimo !== null && saldoFinal.lt(minimo),

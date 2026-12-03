@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { fijarDesfase } from "../../../lib/reloj";
 import { DashboardLayout } from "../../../components/DashboardLayout";
 import { useConfirm } from "../../../components/ConfirmModal";
 import { api, apiDelete, apiPost } from "../../../lib/api";
@@ -106,9 +107,39 @@ export default function MantenimientoPage() {
     }
   }
 
+  // TEMPORAL (pruebas): borra todos los sueldos y anticipos de los empleados
+  const [borrandoSueldos, setBorrandoSueldos] = useState(false);
+  const [mensajeSueldos, setMensajeSueldos] = useState<{ tipo: "success" | "error"; texto: string } | null>(null);
+
+  async function borrarSueldos() {
+    const ok = await confirmar({
+      title: "Borrar sueldos de empleados",
+      message: "Se borrarán TODOS los sueldos (pendientes y pagados) y anticipos de los empleados.",
+      warning: "Esto no se puede deshacer.",
+      confirmText: "Sí, borrar todo",
+    });
+    if (!ok) return;
+    setBorrandoSueldos(true);
+    setMensajeSueldos(null);
+    try {
+      const r = await api<{ pago_personal: number }>("/dev/expensas/sueldos", {
+        method: "DELETE",
+        body: JSON.stringify({ confirmar: "BORRAR" }),
+      });
+      setMensajeSueldos({ tipo: "success", texto: `Datos borrados: ${r.pago_personal} sueldos y anticipos.` });
+    } catch (e) {
+      setMensajeSueldos({ tipo: "error", texto: textoError(e) });
+    } finally {
+      setBorrandoSueldos(false);
+    }
+  }
+
   function recibir(r: EstadoReloj) {
     setReloj(r);
-    setDiferenciaMs(Number.isFinite(r.instanteSimuladoMs) ? r.instanteSimuladoMs - Date.now() : 0);
+    const diferencia = Number.isFinite(r.instanteSimuladoMs) ? r.instanteSimuladoMs - Date.now() : 0;
+    setDiferenciaMs(diferencia);
+    // Las demás pantallas usan esta misma hora para calcular "hoy"
+    fijarDesfase(diferencia);
   }
 
   useEffect(() => {
@@ -272,6 +303,27 @@ export default function MantenimientoPage() {
           <div>
             <button className="btn btn-primary" disabled={borrandoIE} onClick={borrarIngresosEgresos}>
               {borrandoIE ? "Borrando…" : "Borrar ingresos y egresos"}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* TEMPORAL: solo para pruebas */}
+      <section className="panel" style={{ marginTop: 20 }}>
+        <div className="panel-toolbar">
+          <div>
+            <h3>Borrar sueldos de empleados (pruebas)</h3>
+            <p>
+              Borra todos los sueldos y anticipos de los empleados. No borra a los empleados ni los
+              egresos que generaron esos pagos.
+            </p>
+          </div>
+        </div>
+        <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
+          {mensajeSueldos && <div className={`alert alert-${mensajeSueldos.tipo}`}>{mensajeSueldos.texto}</div>}
+          <div>
+            <button className="btn btn-primary" disabled={borrandoSueldos} onClick={borrarSueldos}>
+              {borrandoSueldos ? "Borrando…" : "Borrar sueldos"}
             </button>
           </div>
         </div>

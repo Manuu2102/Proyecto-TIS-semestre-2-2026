@@ -1,6 +1,8 @@
 "use client";
 
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
+import { ahora } from "../../../lib/reloj";
+import { hoyISO } from "../../../lib/formato";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DashboardLayout } from "../../../components/DashboardLayout";
@@ -63,7 +65,7 @@ function useResumenEdificio() {
 
   useEffect(() => {
     const cargar = async () => {
-      const mesActual = new Date().toISOString().slice(0, 7);
+      const mesActual = hoyISO().slice(0, 7);
       const activos = (lista: { estatus?: boolean }[]) => lista.filter((x) => x.estatus !== false).length;
 
       // Cada consulta pide su ruta y calcula una cifra
@@ -124,7 +126,7 @@ function RoleHero({ eyebrow, title, text, icon = BuildingIcon }: { eyebrow: stri
 
 function AdminDashboard({ name }: { name: string }) {
   const r = useResumenEdificio();
-  const mes = MESES[new Date().getMonth()];
+  const mes = MESES[ahora().getMonth()];
   const adminCards = [
     ["Copropietarios", mostrar(r.copropietarios), "Registros activos", UsersIcon],
     ["Departamentos", mostrar(r.departamentos), "Unidades registradas", BuildingIcon],

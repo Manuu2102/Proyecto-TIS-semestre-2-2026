@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ExpensasController } from './expensas.controller.js';
 import { ExpensasCron } from './expensas.cron.js';
+import { RelojPublicoController } from './reloj-publico.controller.js';
 import { RelojController } from './reloj.controller.js';
 import { DatosPruebaController } from './datos-prueba.controller.js';
 import { ExpensasService } from './expensas.service.js';
@@ -23,6 +24,7 @@ import { CajaModule } from '../caja/caja.module.js';
     HistorialPagosController,
     NotificacionesController,
     RelojController,
+    RelojPublicoController,
     DatosPruebaController,
   ],
   providers: [ExpensasService, ExpensasCron, ExpensasExportarService, PeticionesService, HistorialPagosService, NotificacionesService],
