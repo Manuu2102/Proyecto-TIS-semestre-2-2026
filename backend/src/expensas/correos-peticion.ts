@@ -97,3 +97,51 @@ export const correoPagoRechazado = (d: DatosCorreoPeticion, motivo: string): Cor
       filas.map(([k, v]) => `${k}: ${v}`).join('\n'),
   };
 };
+
+/** Pago anticipado (saldo a favor) por QR aprobado. */
+export const correoAnticipoAprobado = (d: DatosCorreoPeticion): Correo => {
+  const filas: [string, string][] = [
+    ['Departamento', String(d.departamento ?? '-')],
+    ['Monto anticipado', bs(d.total)],
+    ['Enviado el', fecha(d.enviada)],
+  ];
+  const nombre = escapar(d.nombre);
+  return {
+    asunto: 'Pago anticipado confirmado',
+    html: plantilla(
+      'Pago anticipado confirmado',
+      '#1a7f37',
+      `Hola ${nombre},`,
+      'La administración revisó tu comprobante y <b>cargó tu pago anticipado</b> como saldo a favor. ' +
+        'Se usará para pagar tus expensas pendientes y las próximas.',
+      filas,
+    ),
+    texto:
+      `Hola ${d.nombre},\n\nLa administración revisó tu comprobante y cargó tu pago anticipado como saldo a favor.\n\n` +
+      filas.map(([k, v]) => `${k}: ${v}`).join('\n'),
+  };
+};
+
+/** Pago anticipado por QR rechazado. */
+export const correoAnticipoRechazado = (d: DatosCorreoPeticion, motivo: string): Correo => {
+  const filas: [string, string][] = [
+    ['Departamento', String(d.departamento ?? '-')],
+    ['Monto', bs(d.total)],
+    ['Enviado el', fecha(d.enviada)],
+  ];
+  const nombre = escapar(d.nombre);
+  return {
+    asunto: 'Pago anticipado rechazado',
+    html: plantilla(
+      'Pago anticipado rechazado',
+      '#cf222e',
+      `Hola ${nombre},`,
+      `La administración <b>rechazó</b> el comprobante de tu pago anticipado.<br><br>` +
+        `<b>Motivo:</b> ${escapar(motivo)}`,
+      filas,
+    ),
+    texto:
+      `Hola ${d.nombre},\n\nLa administración rechazó el comprobante de tu pago anticipado.\nMotivo: ${motivo}\n\n` +
+      filas.map(([k, v]) => `${k}: ${v}`).join('\n'),
+  };
+};

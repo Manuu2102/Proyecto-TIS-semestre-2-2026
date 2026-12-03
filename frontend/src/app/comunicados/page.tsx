@@ -32,15 +32,6 @@ const svgBase = (size: number) => ({
   "aria-hidden": true,
 });
 
-function ChatIcon({ size = 18 }: IconoProps) {
-  return (
-    <svg {...svgBase(size)}>
-      <path d="M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3 20.5l1.7-5.4A8.4 8.4 0 1 1 21 11.5Z" />
-      <path d="M8.5 10h7M8.5 13.5h4" />
-    </svg>
-  );
-}
-
 function PencilDocIcon({ size = 18 }: IconoProps) {
   return (
     <svg {...svgBase(size)}>
@@ -142,17 +133,7 @@ const ESTILOS_FORM = `
 
 .cm-prev{border:1px solid #EEE8E2;border-radius:12px;background:#fff;overflow:hidden}
 .cm-prev-head{padding:14px 18px 10px}
-.cm-prev-tabs{display:flex;gap:6px;padding:0 18px 12px}
-.cm-prev-tab{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border:1px solid #E5DED7;border-radius:8px;background:#fff;font-size:12px;font-weight:600;color:#8B8580;cursor:pointer;transition:all .15s}
-.cm-prev-tab:hover{border-color:#D9B9B2}
-.cm-prev-tab.on{background:#FFF0EB;border-color:#EFC7BC;color:#C83232}
 .cm-prev-stage{padding:18px;background:#F7F4EF;border-top:1px solid #F1ECE8}
-
-.cm-wa{background:#EAE2D6;border-radius:10px;padding:16px 14px;min-height:150px}
-.cm-wa-bubble{position:relative;max-width:92%;background:#DCF8C6;border-radius:10px 10px 2px 10px;padding:9px 12px 7px;margin-left:auto;box-shadow:0 1px 1px rgba(0,0,0,.12)}
-.cm-wa-title{display:block;font-size:13px;font-weight:700;color:#1F2A1C;margin-bottom:3px;overflow-wrap:anywhere}
-.cm-wa-text{margin:0;font-size:13px;line-height:1.45;color:#263322;white-space:pre-wrap;overflow-wrap:anywhere}
-.cm-wa-time{display:block;text-align:right;margin-top:4px;font-size:10px;color:#6B8266}
 
 .cm-mail{background:#fff;border:1px solid #E5DED7;border-radius:10px;overflow:hidden}
 .cm-mail-head{padding:12px 14px;border-bottom:1px solid #F1ECE8;display:flex;flex-direction:column;gap:3px}
@@ -294,8 +275,8 @@ export default function ComunicadosPage() {
 
   const enviados = comunicados.filter((c) => c.estado === "Enviado");
   const borradores = comunicados.filter((c) => c.estado === "Borrador").length;
-  // Cada persona recibe un mensaje por cada canal usado
-  const entregados = enviados.reduce((total, c) => total + c.personas * c.canales.length, 0);
+  // Correos que de verdad salieron (lo registra el backend al enviar)
+  const entregados = enviados.reduce((total, c) => total + c.correos.enviados, 0);
 
   function abrirNuevo() {
     setEditando(null);
@@ -313,9 +294,10 @@ export default function ComunicadosPage() {
   /** Devuelve el mensaje de error si falla; null si todo salió bien. */
   async function guardar(datos: ComunicadoForm, enviarAhora: boolean): Promise<string | null> {
     try {
-      let correos: ResumenCorreos | null = null;
-      if (editando) await actualizarComunicado(editando.id, datos, enviarAhora);
-      else correos = (await crearComunicado(datos, enviarAhora)).correos;
+      // Un borrador editado también se puede enviar: en los dos casos llega el resumen de correos
+      const { correos }: { correos: ResumenCorreos | null } = editando
+        ? await actualizarComunicado(editando.id, datos, enviarAhora)
+        : await crearComunicado(datos, enviarAhora);
       await recargar();
       setMensaje(
         enviarAhora
@@ -353,8 +335,8 @@ export default function ComunicadosPage() {
           <p className="eyebrow">OPERACIONES · COMUNICADOS</p>
           <h1>Comunicados</h1>
           <p>
-            Gestiona y registra los avisos oficiales del edificio, enviados a los residentes por WhatsApp y
-            correo electrónico.
+            Gestiona y registra los avisos oficiales del edificio, enviados a los residentes por correo
+            electrónico.
           </p>
         </div>
         <button className="btn btn-primary" onClick={abrirNuevo} disabled={cargando}>
@@ -432,7 +414,18 @@ export default function ComunicadosPage() {
                       <strong>{c.titulo}</strong>
                       <span className="com-desc">{c.mensaje || "Sin mensaje"}</span>
                     </td>
-                    <td>{textoDestinatarios(c.destinatarios, c.personas)}</td>
+                    <td>
+                      {c.estado === "Enviado"
+                        ? textoDestinatarios(c.destinatarios, c.personas)
+                        : textoDestinatarios(c.destinatarios, resolverDestinatarios(c.destinatarios, contactos).length)}
+                      {c.estado === "Enviado" && (
+                        <span className="com-desc">
+                          {c.correos.enviados} de {c.correos.destinatarios} correos enviados
+                          {c.correos.sinCorreo > 0 ? ` · ${c.correos.sinCorreo} sin correo` : ""}
+                          {c.correos.fallidos > 0 ? ` · ${c.correos.fallidos} fallidos` : ""}
+                        </span>
+                      )}
+                    </td>
                     <td>
                       <div className="com-tags">
                         {c.canales.length === 0 ? <span className="com-vacio">—</span> : c.canales.map((canal) => <span key={canal} className="tag">{canal}</span>)}
@@ -510,23 +503,8 @@ const ETIQUETA_CAMPO: Record<keyof ErroresComunicado, string> = {
 const alternar = <T,>(lista: T[], valor: T): T[] =>
   lista.includes(valor) ? lista.filter((v) => v !== valor) : [...lista, valor];
 
-const horaActual = () => {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-};
-
-const CANALES_INFO: Record<Canal, { titulo: string; detalle: string; icono: React.ReactNode }> = {
-  WhatsApp: {
-    titulo: "WhatsApp",
-    detalle: "Título y mensaje",
-    icono: <ChatIcon size={18} />,
-  },
-  Correo: {
-    titulo: "Correo electrónico",
-    detalle: "Incluye asunto",
-    icono: <MailIcon size={18} />,
-  },
-};
+// Los comunicados solo se envían por correo electrónico
+const CANALES: Canal[] = ["Correo"];
 
 function ComunicadoFormulario({
   inicial,
@@ -542,22 +520,19 @@ function ComunicadoFormulario({
   const [titulo, setTitulo] = useState(inicial?.titulo ?? "");
   const [asunto, setAsunto] = useState(inicial?.asunto ?? "");
   const [mensaje, setMensaje] = useState(inicial?.mensaje ?? "");
-  const [canales, setCanales] = useState<Canal[]>(inicial?.canales ?? []);
+  const canales = CANALES;
   const [modo, setModo] = useState<ModoDestinatarios>(inicial?.destinatarios.modo ?? "todos");
   const [cargos, setCargos] = useState<Rol[]>(inicial?.destinatarios.cargos ?? []);
   const [personas, setPersonas] = useState<string[]>(inicial?.destinatarios.personas ?? []);
-  const [vista, setVista] = useState<Canal>("WhatsApp");
   const [errores, setErrores] = useState<ErroresComunicado>({});
   const [errorGeneral, setErrorGeneral] = useState("");
   const [guardando, setGuardando] = useState<"borrador" | "enviar" | null>(null);
   const [confirmando, setConfirmando] = useState(false);
-  const [hora] = useState(horaActual);
 
   const esEnviado = inicial?.estado === "Enviado";
   const destinatarios = { modo, cargos, personas };
   const listaAlcance = resolverDestinatarios(destinatarios, contactos);
   const alcance = listaAlcance.length;
-  const usaCorreo = canales.includes("Correo");
 
   function limpiar(campo: keyof ErroresComunicado) {
     setErrores((a) => ({ ...a, [campo]: undefined }));
@@ -625,19 +600,17 @@ function ComunicadoFormulario({
               {errores.titulo && <span className="field-error">{errores.titulo}</span>}
             </label>
 
-            {usaCorreo && (
-              <label className={`field ${errores.asunto ? "has-error" : ""}`}>
-                <span>Asunto del correo <b>*</b></span>
-                <input
-                  value={asunto}
-                  maxLength={120}
-                  onChange={(e) => { setAsunto(e.target.value); limpiar("asunto"); }}
-                  placeholder="Ej. Corte de agua – sábado 7 de noviembre"
-                  autoComplete="off"
-                />
-                {errores.asunto && <span className="field-error">{errores.asunto}</span>}
-              </label>
-            )}
+            <label className={`field ${errores.asunto ? "has-error" : ""}`}>
+              <span>Asunto del correo <b>*</b></span>
+              <input
+                value={asunto}
+                maxLength={120}
+                onChange={(e) => { setAsunto(e.target.value); limpiar("asunto"); }}
+                placeholder="Ej. Corte de agua – sábado 7 de noviembre"
+                autoComplete="off"
+              />
+              {errores.asunto && <span className="field-error">{errores.asunto}</span>}
+            </label>
 
             <label className={`field ${errores.mensaje ? "has-error" : ""}`}>
               <span>Mensaje <b>*</b></span>
@@ -655,49 +628,14 @@ function ComunicadoFormulario({
             </label>
           </Seccion>
 
-          <Seccion
-            icono={<SendIcon size={17} />}
-            titulo="Canales de envío"
-            ayuda="Selecciona por dónde se enviará el comunicado."
-          >
-            <div>
-              <div className="cm-options">
-                {(["WhatsApp", "Correo"] as Canal[]).map((canal) => {
-                  const activo = canales.includes(canal);
-                  const info = CANALES_INFO[canal];
-                  return (
-                    <label
-                      key={canal}
-                      className={`cm-opt ${activo ? "on" : ""} ${errores.canales ? "bad" : ""}`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={activo}
-                        onChange={() => {
-                          setCanales(alternar(canales, canal));
-                          limpiar("canales");
-                          limpiar("asunto");
-                        }}
-                      />
-                      <span className="cm-opt-ico">{info.icono}</span>
-                      <span className="cm-opt-txt">
-                        <span className="cm-opt-title">{info.titulo}</span>
-                        <span className="cm-opt-sub">{info.detalle}</span>
-                      </span>
-                      <span className="cm-box"><TinyCheck /></span>
-                    </label>
-                  );
-                })}
-              </div>
-              {errores.canales && <p className="cm-error">{errores.canales}</p>}
-            </div>
-          </Seccion>
 
           <Seccion
             icono={<UsersIcon size={17} />}
             titulo="Destinatarios"
-            ayuda="Define quiénes recibirán el comunicado."
+            ayuda={esEnviado ? "Ya enviado: los destinatarios no se pueden cambiar." : "Define quiénes recibirán el comunicado."}
           >
+            {/* Un comunicado enviado no cambia de destinatarios (el correo ya salió) */}
+            <fieldset disabled={esEnviado} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
             <div>
               <label className="cm-label" htmlFor="com-destinatarios">
                 Enviar a <b>*</b>
@@ -782,7 +720,7 @@ function ComunicadoFormulario({
                           <span className="cm-person-name">{c.nombre}</span>
                           <span className="cm-person-rol">
                             {c.rol}
-                            {usaCorreo && !c.email.includes("@") && " · sin correo registrado"}
+                            {!c.email.includes("@") && " · sin correo registrado"}
                           </span>
                         </span>
                       </div>
@@ -795,10 +733,13 @@ function ComunicadoFormulario({
             <div>
               <span className="cm-reach">
                 <UsersIcon size={15} />
-                Llegará a {alcance} {alcance === 1 ? "persona" : "personas"}
+                {esEnviado && inicial
+                  ? `Llegó a ${inicial.personas} ${inicial.personas === 1 ? "persona" : "personas"}`
+                  : `Llegará a ${alcance} ${alcance === 1 ? "persona" : "personas"}`}
               </span>
               {errores.destinatarios && <p className="cm-error">{errores.destinatarios}</p>}
             </div>
+            </fieldset>
           </Seccion>
         </div>
 
@@ -810,52 +751,22 @@ function ComunicadoFormulario({
               <p className="cm-sec-help">Así verán el comunicado los destinatarios.</p>
             </div>
 
-            <div className="cm-prev-tabs" role="tablist">
-              {(["WhatsApp", "Correo"] as Canal[]).map((canal) => (
-                <button
-                  key={canal}
-                  type="button"
-                  role="tab"
-                  aria-selected={vista === canal}
-                  className={`cm-prev-tab ${vista === canal ? "on" : ""}`}
-                  onClick={() => setVista(canal)}
-                >
-                  {canal === "WhatsApp" ? <ChatIcon size={14} /> : <MailIcon size={14} />}
-                  {canal === "Correo" ? "Correo electrónico" : "WhatsApp"}
-                </button>
-              ))}
-            </div>
-
             <div className="cm-prev-stage">
-              {vista === "WhatsApp" ? (
-                <div className="cm-wa">
-                  <div className="cm-wa-bubble">
-                    <strong className={`cm-wa-title ${titulo.trim() ? "" : "cm-ghost"}`}>
-                      {titulo.trim() || "Sin título"}
-                    </strong>
-                    <p className={`cm-wa-text ${mensaje.trim() ? "" : "cm-ghost"}`}>
-                      {mensaje.trim() || "Escribe el mensaje para ver cómo llega"}
-                    </p>
-                    <span className="cm-wa-time">{hora} ✓✓</span>
-                  </div>
+              <div className="cm-mail">
+                <div className="cm-mail-head">
+                  <span className="cm-mail-meta">De: Administración · Edificio Central</span>
+                  <span className="cm-mail-meta">
+                    Para: {alcance} {alcance === 1 ? "destinatario" : "destinatarios"}
+                  </span>
+                  <strong className={`cm-mail-subject ${asunto.trim() ? "" : "cm-ghost"}`}>
+                    {asunto.trim() || "Sin asunto"}
+                  </strong>
                 </div>
-              ) : (
-                <div className="cm-mail">
-                  <div className="cm-mail-head">
-                    <span className="cm-mail-meta">De: Administración · Edificio Central</span>
-                    <span className="cm-mail-meta">
-                      Para: {alcance} {alcance === 1 ? "destinatario" : "destinatarios"}
-                    </span>
-                    <strong className={`cm-mail-subject ${asunto.trim() ? "" : "cm-ghost"}`}>
-                      {asunto.trim() || "Sin asunto"}
-                    </strong>
-                  </div>
-                  <div className={`cm-mail-body ${mensaje.trim() ? "" : "cm-ghost"}`}>
-                    {mensaje.trim() || "Escribe el mensaje para ver cómo llega"}
-                  </div>
-                  <div className="cm-mail-sign">Edificio Central · Administración</div>
+                <div className={`cm-mail-body ${mensaje.trim() ? "" : "cm-ghost"}`}>
+                  {mensaje.trim() || "Escribe el mensaje para ver cómo llega"}
                 </div>
-              )}
+                <div className="cm-mail-sign">Edificio Central · Administración</div>
+              </div>
             </div>
           </div>
         </aside>
@@ -876,8 +787,8 @@ function ComunicadoFormulario({
           <ul className="cm-confirm-list">
             <li><span>Título</span><strong>{titulo.trim()}</strong></li>
             <li>
-              <span>Canales</span>
-              <strong>{canales.map((c) => (c === "Correo" ? "Correo electrónico" : "WhatsApp")).join(" + ")}</strong>
+              <span>Canal</span>
+              <strong>Correo electrónico</strong>
             </li>
             <li>
               <span>Destinatarios</span>

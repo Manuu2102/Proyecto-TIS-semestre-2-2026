@@ -77,7 +77,7 @@ export class GastosService {
     archivo: Express.Multer.File | undefined,
     idUsuario: string,
   ) {
-    const datos = await leerRegistro(this.prisma, dto as Record<string, unknown>, 'gasto');
+    const datos = leerRegistro(dto as Record<string, unknown>, 'gasto');
 
     if (archivo) {
       if (!TIPOS_PERMITIDOS.includes(archivo.mimetype)) {
@@ -93,7 +93,6 @@ export class GastosService {
         data: {
           fecha: aFecha(datos.fecha),
           monto: datos.monto,
-          id_categoria: datos.idCategoria,
           proveedor: datos.proveedor,
           descripcion: datos.descripcion,
           metodo: datos.metodo,

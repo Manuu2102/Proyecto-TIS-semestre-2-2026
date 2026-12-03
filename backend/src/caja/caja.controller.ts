@@ -21,8 +21,7 @@ import { AnularMovimientoDto } from './dto/anular-movimiento.dto.js';
 import { ConsultarSaldoDto, ExportarSaldoDto } from './dto/consultar-saldo.dto.js';
 
 /**
- * HU-20 / HU-22. Solo el administrador abre, registra y anula; Directorio y Consulta
- * únicamente consultan el saldo y los movimientos.
+ * HU-20 / HU-22. Solo el administrador abre, registra, anula y consulta la caja.
  */
 @Controller('caja')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -31,7 +30,7 @@ export class CajaController {
   constructor(private readonly caja: CajaService) {}
 
   @Get()
-  @Roles('ADMINISTRADOR', 'DIRECTORIO', 'CONSULTA')
+  @Roles('ADMINISTRADOR')
   getCaja() {
     return this.caja.obtenerCaja();
   }
@@ -44,14 +43,14 @@ export class CajaController {
 
   /** Saldo al corte (o de un período) con los últimos 10 movimientos. */
   @Get('saldo')
-  @Roles('ADMINISTRADOR', 'DIRECTORIO', 'CONSULTA')
+  @Roles('ADMINISTRADOR')
   saldo(@Query() q: ConsultarSaldoDto) {
     return this.caja.consultarSaldo(q.corte, q.desde);
   }
 
   /** ?formato=pdf|excel&corte=&desde= */
   @Get('saldo/exportar')
-  @Roles('ADMINISTRADOR', 'DIRECTORIO', 'CONSULTA')
+  @Roles('ADMINISTRADOR')
   async exportar(@Query() q: ExportarSaldoDto, @CurrentUser('id') idUsuario: string) {
     const archivo = await this.caja.exportarSaldo(q.formato, q.corte, q.desde, idUsuario);
     return new StreamableFile(archivo.contenido, {
@@ -61,7 +60,7 @@ export class CajaController {
   }
 
   @Get('movimientos')
-  @Roles('ADMINISTRADOR', 'DIRECTORIO', 'CONSULTA')
+  @Roles('ADMINISTRADOR')
   listar() {
     return this.caja.listarMovimientos();
   }

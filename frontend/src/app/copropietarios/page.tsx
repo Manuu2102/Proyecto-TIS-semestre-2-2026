@@ -209,7 +209,8 @@ export default function CopropietariosPage() {
 
     if (cambio("nombres") && !form.nombres.trim()) problemas.push("El nombre es obligatorio.");
     if (cambio("apellidoPaterno") && !form.apellidoPaterno.trim()) problemas.push("El apellido paterno es obligatorio.");
-    if (cambio("departamento") && !form.departamento.trim()) problemas.push("Debes seleccionar un departamento.");
+    // El departamento solo se elige al registrar (al editar ya no se cambia aquí)
+    if (editando === null && !form.departamento.trim()) problemas.push("Debes seleccionar un departamento.");
 
     if (!cambio("ci")) {
       // sin cambios
@@ -280,12 +281,6 @@ export default function CopropietariosPage() {
           ...(cambio("sexo") && { sexo: form.sexo }),
           ...(cambio("fecha_de_nacimiento") && { fecha_de_nacimiento: form.fecha_de_nacimiento }),
           ...(cambio("estado") && { estatus: form.estado === "Activo" }),
-          // Si no cambia, no se envía: evita cerrar sus otros departamentos
-          ...(cambio("departamento") && {
-            id_departamento: Number(form.departamento),
-            // El que se reemplaza; sus otros departamentos se conservan
-            ...(deptoOriginal && { id_departamento_anterior: Number(deptoOriginal) }),
-          }),
         };
 
         if (Object.keys(cambios).length === 0) {
@@ -640,9 +635,11 @@ export default function CopropietariosPage() {
               <div>
                 <div className="mb-3 flex items-center gap-2">
                   <span className="h-[6px] w-[6px] rounded-full bg-[#c83232]" />
-                  <span className="text-[8px] font-bold uppercase tracking-[0.13em] text-[#68615b]">Unidad asignada</span>
+                  <span className="text-[8px] font-bold uppercase tracking-[0.13em] text-[#68615b]">{editando ? "Estado" : "Unidad asignada"}</span>
                 </div>
 
+                {/* Al editar no se cambia el departamento: sus departamentos se manejan en Asociaciones y Departamentos */}
+                {!editando && (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label className="mb-1.5 block text-[8px] font-semibold text-[#5a534d]">
@@ -667,6 +664,7 @@ export default function CopropietariosPage() {
                     </p>
                   </div>
                 </div>
+                )}
 
                 <div className="mt-3">
                   <label className="mb-1.5 block text-[8px] font-semibold text-[#59524d]">

@@ -6,10 +6,15 @@ import { ConsultarPagosDto } from './dto/consultar-pagos.dto.js';
 import { registrarAuditoria } from '../lib/auditoria.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ESTADO_POR_DESCONTAR, hoyLaPaz, validarMetodoYComprobante } from './sueldos.service.js';
+import { CajaService } from '../caja/caja.service.js';
+import { nombreEmpleado, registrarPagoPersonalComoGasto } from './egreso-personal.js';
 
 @Injectable()
 export class PersonalService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private readonly caja: CajaService,
+  ) {}
 
   async listar() {
     return this.prisma.personal.findMany({
@@ -206,8 +211,17 @@ export class PersonalService {
         usuarioId: idUsuario,
       });
 
+      // El anticipo sale de caja y queda como egreso
+      await registrarPagoPersonalComoGasto(tx, this.caja, {
+        fecha: hoy,
+        monto,
+        metodo: dto.metodo!,
+        descripcion: `Anticipo de sueldo - ${nombreEmpleado(empleado)}`,
+        idUsuario,
+      });
+
       return { ...nuevo, tiene_comprobante: true, descuento: 0, bruto: monto, id_sueldo: null };
-    });
+    }, { maxWait: 15000, timeout: 30000 });
   }
 
   async obtenerComprobante(id: bigint) {

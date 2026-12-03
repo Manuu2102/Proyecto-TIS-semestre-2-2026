@@ -66,7 +66,7 @@ function CampoContrasena({
   );
 }
 
-// Cambio de contraseña del copropietario en dos pasos:
+// Cambio de contraseña del copropietario o inquilino en dos pasos:
 // 1) contraseña actual + nueva → se envía un código al correo
 // 2) se escribe el código → se guarda la nueva contraseña
 export default function MiContrasenaPage() {

@@ -13,6 +13,12 @@ import type { Request } from 'express';
 export class RolesController {
   constructor(private rolesService: RolesService) {}
 
+  /** Roles que pueden entrar al sistema (administrador, copropietario, inquilino), con su id. */
+  @Get()
+  async listar() {
+    return this.rolesService.listarRolesSistema();
+  }
+
   @Get('permisos')
   async obtenerMatriz() {
     return this.rolesService.obtenerMatriz();

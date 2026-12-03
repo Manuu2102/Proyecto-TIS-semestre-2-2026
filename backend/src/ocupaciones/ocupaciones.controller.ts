@@ -27,7 +27,7 @@ export class OcupacionesController {
   }
 
   @Get('departamento/:id')
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   historialPorDepartamento(@Param('id', ParseIntPipe) id: number) {
     return this.ocupacionesService.historialPorDepartamento(BigInt(id));
   }

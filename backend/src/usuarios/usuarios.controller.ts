@@ -11,6 +11,8 @@ export class UsuariosController {
   constructor(private usuariosService: UsuariosService) {}
 
   @Post()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMINISTRADOR') // Antes no tenía guard: cualquiera podía crear usuarios
   crearUsuario(
     @Body()
     body: {
@@ -55,6 +57,6 @@ export class UsuariosController {
     @Param('id') id: string,
     @CurrentUser('id') adminId: string,
   ) {
-    return this.usuariosService.eliminarUsuario(adminId, id);
+    return this.usuariosService.desactivarUsuario(adminId, id);
   }
 }

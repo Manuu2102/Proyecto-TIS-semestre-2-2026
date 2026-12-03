@@ -28,13 +28,13 @@ export class InquilinosController {
   }
 
   @Get()
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   listar() {
     return this.inquilinosService.listar();
   }
 
   @Get(':id')
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   buscarPorId(@Param('id') id: string) {
     return this.inquilinosService.buscarPorId(id);
   }

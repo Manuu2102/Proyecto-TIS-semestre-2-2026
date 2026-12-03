@@ -9,15 +9,6 @@ const getToken = () => sessionStorage.getItem("token") ?? "";
 
 type Tipo = "Ingreso" | "Gasto";
 
-type Metodo = "efectivo" | "transferencia" | "deposito";
-
-type CategoriaAPI = {
-  id: string;
-  nombre: string;
-  tipo: "ingreso" | "gasto";
-  activa: boolean;
-};
-
 type IngresoAPI = {
   id: string;
   fecha: string;
@@ -46,7 +37,6 @@ type GastoAPI = {
 type Movimiento = {
   id: string;
   tipo: Tipo;
-  categoria: string;
   monto: number;
   descripcion: string;
   proveedor: string;
@@ -60,6 +50,17 @@ type RespuestaAPI = { message?: string | string[] };
 // Mismos límites que valida el backend (lib/validacion.ts)
 const MAX_TEXTO = 255;
 const MONTO_REGEX = /^\d+(\.\d{1,2})?$/;
+
+// "2026-11" → "Noviembre 2026"
+const nombreMes = (mes: string) => {
+  const [anio, m] = mes.split("-").map(Number);
+  const texto = new Date(Date.UTC(anio, m - 1, 1)).toLocaleDateString("es-BO", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+};
 
 const formatearFecha = (fecha: string) => {
   try {
@@ -86,29 +87,20 @@ const NOTA: React.CSSProperties = { color: "#9a918b", fontWeight: 400 };
 export default function IngresosEgresosPage() {
   const [ingresos, setIngresos] = useState<IngresoAPI[]>([]);
   const [gastos, setGastos] = useState<GastoAPI[]>([]);
-  const [categorias, setCategorias] = useState<CategoriaAPI[]>([]);
   const [cargando, setCargando] = useState(true);
   const [errorCarga, setErrorCarga] = useState("");
 
   const [filtroTipo, setFiltroTipo] = useState<"Todos" | Tipo>("Todos");
-  const [busqueda, setBusqueda] = useState("");
+  const [mes, setMes] = useState(""); // "AAAA-MM"; vacío = todos los meses
 
   const [modalOpen, setModalOpen] = useState(false);
   const [tipo, setTipo] = useState<Tipo>("Ingreso");
-  const [idCategoria, setIdCategoria] = useState("");
   const [monto, setMonto] = useState("");
   const [descripcion, setDescripcion] = useState("");
-  const [proveedor, setProveedor] = useState("");
-  const [metodo, setMetodo] = useState<Metodo>("efectivo");
   const [comprobante, setComprobante] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState("");
-
-  const categoriasFiltradas = useMemo(
-    () => categorias.filter((c) => c.activa && c.tipo === tipo.toLowerCase()),
-    [categorias, tipo]
-  );
 
   // Cargar datos al montar
   useEffect(() => {
@@ -117,29 +109,24 @@ export default function IngresosEgresosPage() {
         setCargando(true);
         setErrorCarga("");
 
-        const [resIng, resGas, resCat] = await Promise.all([
+        const [resIng, resGas] = await Promise.all([
           fetch(`${API_URL}/ingresos`, {
             headers: { Authorization: `Bearer ${getToken()}` },
           }),
           fetch(`${API_URL}/gastos`, {
             headers: { Authorization: `Bearer ${getToken()}` },
           }),
-          fetch(`${API_URL}/categorias`, {
-            headers: { Authorization: `Bearer ${getToken()}` },
-          }),
         ]);
 
-        if (!resIng.ok || !resGas.ok || !resCat.ok) {
+        if (!resIng.ok || !resGas.ok) {
           throw new Error("Error cargando datos");
         }
 
         const dataIng = await resIng.json();
         const dataGas = await resGas.json();
-        const dataCat = await resCat.json();
 
         setIngresos(dataIng.ingresos ?? []);
         setGastos(dataGas.gastos ?? []);
-        setCategorias(dataCat.categorias ?? []);
       } catch (e) {
         console.error("Error cargando movimientos:", e);
         setErrorCarga("No se pudieron cargar los movimientos. Revisa la consola.");
@@ -155,7 +142,6 @@ export default function IngresosEgresosPage() {
     const movIng: Movimiento[] = ingresos.map((i) => ({
       id: `i-${i.id}`,
       tipo: "Ingreso",
-      categoria: i.categoria?.nombre ?? "Sin categoría",
       monto: Number(i.monto),
       descripcion: i.descripcion ?? "",
       proveedor: "",
@@ -167,7 +153,6 @@ export default function IngresosEgresosPage() {
     const movGas: Movimiento[] = gastos.map((g) => ({
       id: `g-${g.id}`,
       tipo: "Gasto",
-      categoria: g.categoria?.nombre ?? "Sin categoría",
       monto: Number(g.monto),
       descripcion: g.descripcion ?? "",
       proveedor: g.proveedor ?? "",
@@ -179,30 +164,37 @@ export default function IngresosEgresosPage() {
     return [...movIng, ...movGas].sort((a, b) => b.fecha.localeCompare(a.fecha));
   }, [ingresos, gastos]);
 
-  const filtrados = useMemo(() => {
-    return movimientos.filter(
-      (m) =>
-        (filtroTipo === "Todos" || m.tipo === filtroTipo) &&
-        `${m.categoria} ${m.proveedor} ${m.descripcion}`.toLowerCase().includes(busqueda.toLowerCase())
-    );
-  }, [movimientos, filtroTipo, busqueda]);
+  // Meses con movimientos, del más reciente al más antiguo
+  const meses = useMemo(
+    () => [...new Set(movimientos.map((m) => m.fecha.slice(0, 7)))].sort().reverse(),
+    [movimientos]
+  );
 
-  const totalIngresos = ingresos
-    .filter((i) => !i.anulado)
-    .reduce((s, i) => s + Number(i.monto), 0);
-  const totalGastos = gastos
-    .filter((g) => !g.anulado)
-    .reduce((s, g) => s + Number(g.monto), 0);
+  // Movimientos del mes elegido: de aquí salen la tabla y los totales
+  const delMes = useMemo(
+    () => (mes ? movimientos.filter((m) => m.fecha.startsWith(mes)) : movimientos),
+    [movimientos, mes]
+  );
+
+  const filtrados = useMemo(
+    () => delMes.filter((m) => filtroTipo === "Todos" || m.tipo === filtroTipo),
+    [delMes, filtroTipo]
+  );
+
+  // Los anulados no suman
+  const totalIngresos = delMes
+    .filter((m) => m.tipo === "Ingreso" && !m.anulado)
+    .reduce((s, m) => s + m.monto, 0);
+  const totalGastos = delMes
+    .filter((m) => m.tipo === "Gasto" && !m.anulado)
+    .reduce((s, m) => s + m.monto, 0);
 
   function abrirModal(t: Tipo) {
     setTipo(t);
     setMonto("");
     setDescripcion("");
-    setProveedor("");
-    setMetodo("efectivo");
     setComprobante(null);
     setError("");
-    setIdCategoria("");
     setAviso("");
     setModalOpen(true);
   }
@@ -238,10 +230,6 @@ export default function IngresosEgresosPage() {
     setError("");
 
     const montoTexto = monto.trim();
-    if (!idCategoria) {
-      setError("Selecciona una categoría.");
-      return;
-    }
     if (!montoTexto) {
       setError("Ingresa el monto.");
       return;
@@ -255,12 +243,13 @@ export default function IngresosEgresosPage() {
       setError("El monto debe ser mayor a 0.");
       return;
     }
-    if (descripcion.trim().length > MAX_TEXTO) {
-      setError(`La descripción admite como máximo ${MAX_TEXTO} caracteres.`);
+    // En un gasto la descripción es obligatoria
+    if (tipo === "Gasto" && !descripcion.trim()) {
+      setError("Ingresa la descripción.");
       return;
     }
-    if (tipo === "Gasto" && proveedor.trim().length > MAX_TEXTO) {
-      setError(`El proveedor o beneficiario admite como máximo ${MAX_TEXTO} caracteres.`);
+    if (descripcion.trim().length > MAX_TEXTO) {
+      setError(`La descripción admite como máximo ${MAX_TEXTO} caracteres.`);
       return;
     }
 
@@ -269,12 +258,8 @@ export default function IngresosEgresosPage() {
 
       const formData = new FormData();
       formData.append("monto", montoNum.toFixed(2));
-      formData.append("id_categoria", idCategoria);
       if (descripcion.trim()) formData.append("descripcion", descripcion.trim());
-      formData.append("metodo", metodo);
-      if (tipo === "Gasto" && proveedor.trim()) {
-        formData.append("proveedor", proveedor.trim());
-      }
+      // Sin método de pago: el backend registra "efectivo" (el dinero siempre pasa por caja)
       if (comprobante) {
         formData.append("comprobante", comprobante);
       }
@@ -324,7 +309,7 @@ export default function IngresosEgresosPage() {
         <div>
           <p className="eyebrow">EP-03 · FINANZAS</p>
           <h1>Ingresos y egresos</h1>
-          <p>Registra ingresos extraordinarios y gastos del edificio, clasificados por categoría.</p>
+          <p>Registra ingresos extraordinarios y gastos del edificio.</p>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           <button className="btn btn-secondary" onClick={() => abrirModal("Ingreso")}>
@@ -351,15 +336,15 @@ export default function IngresosEgresosPage() {
       <div className="metric-row">
         <div className="metric-card">
           <div className="metric-icon soft"><WalletIcon size={20} /></div>
-          <div><span>Total ingresos extraordinarios</span><strong>Bs. {totalIngresos.toFixed(2)}</strong></div>
+          <div><span>Total ingresos{mes ? ` · ${nombreMes(mes)}` : ""}</span><strong>Bs. {totalIngresos.toFixed(2)}</strong></div>
         </div>
         <div className="metric-card">
           <div className="metric-icon attention"><WalletIcon size={20} /></div>
-          <div><span>Total gastos</span><strong>Bs. {totalGastos.toFixed(2)}</strong></div>
+          <div><span>Total gastos{mes ? ` · ${nombreMes(mes)}` : ""}</span><strong>Bs. {totalGastos.toFixed(2)}</strong></div>
         </div>
         <div className="metric-card">
           <div className="metric-icon"><CheckIcon size={20} /></div>
-          <div><span>Movimientos registrados</span><strong>{movimientos.length}</strong></div>
+          <div><span>Movimientos{mes ? ` · ${nombreMes(mes)}` : " registrados"}</span><strong>{delMes.length}</strong></div>
         </div>
       </div>
 
@@ -375,11 +360,12 @@ export default function IngresosEgresosPage() {
               <option value="Ingreso">Ingresos</option>
               <option value="Gasto">Gastos</option>
             </select>
-            <input
-              placeholder="Buscar por categoría, proveedor o descripción…"
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-            />
+            <select value={mes} onChange={(e) => setMes(e.target.value)} aria-label="Mes">
+              <option value="">Todos los meses</option>
+              {meses.map((m) => (
+                <option key={m} value={m}>{nombreMes(m)}</option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -394,7 +380,6 @@ export default function IngresosEgresosPage() {
                 <tr>
                   <th>Fecha</th>
                   <th>Tipo</th>
-                  <th>Categoría</th>
                   <th>Detalle</th>
                   <th>Monto</th>
                   <th>Comprobante</th>
@@ -414,7 +399,6 @@ export default function IngresosEgresosPage() {
                         {m.anulado ? `${m.tipo} anulado` : m.tipo}
                       </span>
                     </td>
-                    <td><span className="tag">{m.categoria}</span></td>
                     <td>
                       {m.proveedor && <strong>{m.proveedor}</strong>}
                       {m.proveedor && m.descripcion && <br />}
@@ -449,19 +433,6 @@ export default function IngresosEgresosPage() {
         <div className="modal-form">
           <div className="form-grid">
             <label className="field">
-              <span>Categoría <b>*</b></span>
-              <select value={idCategoria} onChange={(e) => setIdCategoria(e.target.value)}>
-                <option value="">Selecciona una categoría</option>
-                {categoriasFiltradas.map((c) => (
-                  <option key={c.id} value={c.id}>{c.nombre}</option>
-                ))}
-              </select>
-              {categoriasFiltradas.length === 0 && (
-                <small style={NOTA}>No hay categorías activas de tipo {tipo.toLowerCase()}.</small>
-              )}
-            </label>
-
-            <label className="field">
               <span>Monto (Bs.) <b>*</b></span>
               <input
                 type="number"
@@ -474,29 +445,8 @@ export default function IngresosEgresosPage() {
               />
             </label>
 
-            {tipo === "Gasto" && (
-              <label className="field">
-                <span>Proveedor o beneficiario (opcional)</span>
-                <input
-                  value={proveedor}
-                  maxLength={MAX_TEXTO}
-                  onChange={(e) => setProveedor(e.target.value)}
-                  placeholder="Ej. Ferretería XYZ"
-                />
-              </label>
-            )}
-
-            <label className="field">
-              <span>Método de pago</span>
-              <select value={metodo} onChange={(e) => setMetodo(e.target.value as Metodo)}>
-                <option value="efectivo">Efectivo</option>
-                <option value="transferencia">Transferencia</option>
-                <option value="deposito">Depósito</option>
-              </select>
-            </label>
-
             <label className="field" style={{ gridColumn: "1 / -1" }}>
-              <span>Descripción (opcional)</span>
+              <span>Descripción {tipo === "Gasto" ? <b>*</b> : "(opcional)"}</span>
               <input
                 value={descripcion}
                 maxLength={MAX_TEXTO}

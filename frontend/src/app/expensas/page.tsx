@@ -148,25 +148,6 @@ function registrarExtrasApi(
   });
 }
 
-// DATOS SIMULADOS: BACKEND GET /expensas/tarifas
-const TARIFAS: Record<Categoria, Concepto[]> = {
-  A: [
-    { concepto: "Mantenimiento general", monto: 180 },
-    { concepto: "Limpieza de áreas comunes", monto: 70 },
-    { concepto: "Seguridad", monto: 50 },
-  ],
-  B: [
-    { concepto: "Mantenimiento general", monto: 230 },
-    { concepto: "Limpieza de áreas comunes", monto: 90 },
-    { concepto: "Seguridad", monto: 60 },
-  ],
-  C: [
-    { concepto: "Mantenimiento general", monto: 280 },
-    { concepto: "Limpieza de áreas comunes", monto: 100 },
-    { concepto: "Seguridad", monto: 70 },
-  ],
-};
-
 function totalDe(conceptos: Concepto[]) {
   return conceptos.reduce((suma, concepto) => suma + concepto.monto, 0);
 }
@@ -191,27 +172,6 @@ function aplicarExtras(
       ...e.desglose,
       ...faltan.map(({ concepto, monto }) => ({ concepto, monto })),
     ];
-    return { ...e, desglose, total: totalDe(desglose) };
-  });
-}
-
-// TEMPORAL (solo visual, no se envía al backend): si a una expensa le faltan
-// los conceptos fijos de su categoría, se anteponen al desglose y se recalcula
-// el total. Borrar cuando el backend devuelva las expensas completas.
-function completarTarifas(
-  lista: Expensa[],
-  tarifas: Record<Categoria, Concepto[]>
-): Expensa[] {
-  return lista.map((e) => {
-    const fijos = tarifas[e.categoria];
-    if (!fijos) return e;
-
-    const faltan = fijos.filter(
-      (f) => !e.desglose.some((c) => c.concepto === f.concepto)
-    );
-    if (faltan.length === 0) return e;
-
-    const desglose = [...faltan.map((f) => ({ ...f })), ...e.desglose];
     return { ...e, desglose, total: totalDe(desglose) };
   });
 }
@@ -271,7 +231,6 @@ export default function ExpensasPage() {
   const [periodosConExpensas, setPeriodosConExpensas] = useState<string[]>([]);
   const [periodosCargados, setPeriodosCargados] = useState<string[]>([]);
   const periodosEnCurso = useRef(new Set<string>());
-  const [tarifasListas, setTarifasListas] = useState(false);
   const [departamentos, setDepartamentos] = useState<Departamento[]>([]);
 
   // Mismo nombre que antes, para no tocar el JSX
@@ -281,14 +240,12 @@ export default function ExpensasPage() {
     (d): d is Departamento & { categoria: Categoria } => d.categoria !== null
   );
 
-  // Tarifas editables por categoría.
+  // Tarifas por categoría: solo las reales del backend (GET /expensas/tarifas).
+  // Mientras cargan (o si fallan) quedan vacías y se avisa arriba.
   const [tarifasEditables, setTarifasEditables] = useState<
     Record<Categoria, Concepto[]>
-  >(() => ({
-    A: TARIFAS.A.map((c) => ({ ...c })),
-    B: TARIFAS.B.map((c) => ({ ...c })),
-    C: TARIFAS.C.map((c) => ({ ...c })),
-  }));
+  >({ A: [], B: [], C: [] });
+  const [errorCarga, setErrorCarga] = useState("");
 
   const [tarifaCategoriaActiva, setTarifaCategoriaActiva] =
     useState<Categoria>("A");
@@ -326,19 +283,18 @@ export default function ExpensasPage() {
   const [aguaOk, setAguaOk] = useState("");
 
   useEffect(() => {
-    // Las tarifas reales vienen del backend; se cargan antes que las expensas
-    // porque completan su desglose
-    const cargar = async () => {
-      const tarifas = await cargarTarifasApi();
-      setTarifasEditables(tarifas);
-      const disponibles = await cargarPeriodosApi();
-      setPeriodosConExpensas(disponibles);
-      if (disponibles.length > 0) setPeriodoVista(disponibles[0]);
-      setTarifasListas(true);
-    };
-    cargar().catch(console.error);
+    // Cada carga es independiente: si una falla, las demás siguen y se avisa en pantalla
+    const avisar = (que: string) => (e: unknown) =>
+      setErrorCarga((prev) => prev || `No se pudieron cargar ${que}: ${e instanceof Error ? e.message : "error de conexión"}.`);
 
-    cargarDepartamentosApi().then(setDepartamentos).catch(console.error);
+    cargarTarifasApi().then(setTarifasEditables).catch(avisar("las tarifas"));
+    cargarPeriodosApi()
+      .then((disponibles) => {
+        setPeriodosConExpensas(disponibles);
+        if (disponibles.length > 0) setPeriodoVista(disponibles[0]);
+      })
+      .catch(avisar("los períodos"));
+    cargarDepartamentosApi().then(setDepartamentos).catch(avisar("los departamentos"));
   }, []);
 
   const hoy = new Date();
@@ -419,8 +375,6 @@ export default function ExpensasPage() {
 
   // Pide cada mes la primera vez que se necesita: el de la tabla y los de los modales
   useEffect(() => {
-    if (!tarifasListas) return;
-
     for (const periodo of [periodoVista, periodoSel, aguaPeriodoSel]) {
       if (
         !periodo ||
@@ -433,10 +387,9 @@ export default function ExpensasPage() {
       periodosEnCurso.current.add(periodo);
       cargarExpensasApi(periodo)
         .then((data) => {
-          const completas = completarTarifas(data, tarifasEditables);
           setExpensas((prev) => [
             ...prev.filter((e) => e.periodo !== periodo),
-            ...completas,
+            ...data,
           ]);
           setPeriodosCargados((prev) => [...prev, periodo]);
         })
@@ -444,8 +397,6 @@ export default function ExpensasPage() {
         .finally(() => periodosEnCurso.current.delete(periodo));
     }
   }, [
-    tarifasListas,
-    tarifasEditables,
     periodoVista,
     periodoSel,
     aguaPeriodoSel,
@@ -639,10 +590,7 @@ export default function ExpensasPage() {
     try {
       const res = await registrarExtrasApi(aguaPeriodoSel, [extra]);
 
-      const generadas = completarTarifas(
-        aplicarExtras(res.generadas, [extra]),
-        tarifasEditables
-      );
+      const generadas = aplicarExtras(res.generadas, [extra]);
 
       setExpensas((prev) => {
         const ids = new Set(generadas.map((e) => e.id));
@@ -673,8 +621,7 @@ export default function ExpensasPage() {
   // Vuelve a pedir un mes al backend (después de borrar)
   async function recargarPeriodo(periodo: string) {
     const data = await cargarExpensasApi(periodo);
-    const completas = completarTarifas(data, tarifasEditables);
-    setExpensas((prev) => [...prev.filter((e) => e.periodo !== periodo), ...completas]);
+    setExpensas((prev) => [...prev.filter((e) => e.periodo !== periodo), ...data]);
   }
 
   async function borrarExtra(e: Expensa, c: Concepto) {
@@ -751,8 +698,8 @@ export default function ExpensasPage() {
     try {
       const res = await generarMesApi(periodoSel, categoriaGen);
 
-      // (TEMPORAL) conceptos fijos completados en pantalla.
-      const generadas = completarTarifas(res.generadas, tarifasEditables);
+      // El backend devuelve las expensas generadas ya completas
+      const generadas = res.generadas;
 
       setExpensas((prev) => {
         const ids = new Set(generadas.map((e) => e.id));
@@ -811,6 +758,12 @@ export default function ExpensasPage() {
           </div>
         )}
       </div>
+
+      {errorCarga && (
+        <div className="alert alert-error" role="alert" style={{ marginBottom: 16 }}>
+          {errorCarga}
+        </div>
+      )}
 
       <div className="metric-row">
         <div className="metric-card">

@@ -20,7 +20,7 @@ const descarga = (archivo: { contenido: Buffer; nombre: string; tipo: string }) 
 /** HU-23 y HU-24: solo lectura. */
 @Controller('reportes')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('ADMINISTRADOR', 'DIRECTORIO', 'CONSULTA')
+@Roles('ADMINISTRADOR')
 export class ReportesController {
   constructor(private readonly reportes: ReportesService) {}
 

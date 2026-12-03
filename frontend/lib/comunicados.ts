@@ -1,23 +1,26 @@
 import { api, apiPost, apiPatch, apiDelete } from './api';
-import { hoyISO } from './formato';
 
 // =====================================================================
 // Tipos de la pantalla de comunicados
 // =====================================================================
 
-export type Canal = 'WhatsApp' | 'Correo';
-export type Rol = 'Copropietario' | 'Inquilino' | 'Personal';
+// Los comunicados solo se envían por correo electrónico
+export type Canal = 'Correo';
+export type Rol = 'Copropietario' | 'Inquilino';
 export type EstadoComunicado = 'Enviado' | 'Borrador';
 export type ModoDestinatarios = 'todos' | 'cargo' | 'especificas';
 
 // id = uuid del usuario
-export type Contacto = { id: string; nombre: string; rol: Rol; email: string; telefono: string };
+export type Contacto = { id: string; nombre: string; rol: Rol; email: string };
 
 export type Destinatarios = {
   modo: ModoDestinatarios;
   cargos: Rol[];
   personas: string[];
 };
+
+/** Resultado del envío por correo. */
+export type ResumenCorreos = { destinatarios: number; enviados: number; fallidos: number; sinCorreo: number };
 
 export type Comunicado = {
   id: number;
@@ -26,9 +29,12 @@ export type Comunicado = {
   mensaje: string;
   canales: Canal[];
   destinatarios: Destinatarios;
+  // Personas a las que llegó (enviado). En un borrador la pantalla lo calcula con los contactos.
   personas: number;
+  // Fecha de envío (enviado) o de creación (borrador)
   fecha: string;
   estado: EstadoComunicado;
+  correos: ResumenCorreos;
 };
 
 export type ComunicadoForm = Pick<
@@ -37,12 +43,11 @@ export type ComunicadoForm = Pick<
 >;
 
 export const MENSAJE_MAX = 1000;
-// Los comunicados por correo van a copropietarios e inquilinos (el personal no está en la lista de contactos)
+// Los comunicados van a copropietarios e inquilinos
 export const ROLES: Rol[] = ['Copropietario', 'Inquilino'];
 export const ETIQUETA_ROL: Record<Rol, string> = {
   Copropietario: 'Copropietarios',
   Inquilino: 'Inquilinos',
-  Personal: 'Personal'
 };
 
 export type ErroresComunicado = Partial<
@@ -79,15 +84,14 @@ export function validarComunicado(d: ComunicadoForm, estricto: boolean): Errores
     e.mensaje = `El mensaje no puede superar los ${MENSAJE_MAX} caracteres.`;
   if (d.canales.length === 0) e.canales = 'Elige al menos un canal de envío.';
   if (d.canales.includes('Correo') && !d.asunto.trim()) e.asunto = 'Escribe el asunto del correo.';
-  
-  // Para la validación de destinatarios usamos una lista local ficticia para no llamar a la API
+
   if (d.destinatarios.modo === 'cargo' && d.destinatarios.cargos.length === 0) {
     e.destinatarios = 'Elige al menos un cargo.';
   }
   if (d.destinatarios.modo === 'especificas' && d.destinatarios.personas.length === 0) {
     e.destinatarios = 'Elige al menos una persona.';
   }
-  
+
   return e;
 }
 
@@ -95,32 +99,47 @@ export function validarComunicado(d: ComunicadoForm, estricto: boolean): Errores
 // CONEXIÓN CON EL BACKEND (API)
 // =====================================================================
 
-// Tipo que devuelve tu backend real
+// Lo que responde el backend (GET /comunicados, POST y PATCH)
 type ComunicadoBackend = {
-  id: string | number;
+  id: string;
   titulo: string;
+  asunto: string | null;
   contenido: string;
-  tipo: string;
+  estado: 'borrador' | 'enviado';
   fecha_publicacion: string;
-  estatus: boolean;
+  fecha_envio: string | null;
+  destinatarios: Destinatarios;
+  correos: ResumenCorreos;
 };
 
-// Adaptamos lo que viene del backend al formato que espera la pantalla
+type RespuestaGuardar = { comunicado: ComunicadoBackend; correos: ResumenCorreos | null };
+
 function adaptarComunicado(c: ComunicadoBackend): Comunicado {
+  const enviado = c.estado === 'enviado';
   return {
     id: Number(c.id),
     titulo: c.titulo,
-    asunto: c.titulo, // Usamos el título como asunto
+    asunto: c.asunto ?? '',
     mensaje: c.contenido,
-    canales: c.tipo === 'Correo' ? ['Correo'] : ['WhatsApp'], // Usamos el tipo como canal
-    destinatarios: { modo: 'todos', cargos: [], personas: [] },
-    personas: 1, // Simulamos 1 persona
-    fecha: c.fecha_publicacion.split('T')[0],
-    estado: c.estatus ? 'Enviado' : 'Borrador',
+    canales: ['Correo'],
+    destinatarios: c.destinatarios,
+    personas: c.correos.destinatarios,
+    fecha: ((enviado && c.fecha_envio) || c.fecha_publicacion).slice(0, 10),
+    estado: enviado ? 'Enviado' : 'Borrador',
+    correos: c.correos,
   };
 }
 
-// LISTAR
+/** Datos que se mandan al guardar (crear o editar). */
+const cuerpo = (d: ComunicadoForm, enviar: boolean) => ({
+  titulo: d.titulo.trim(),
+  contenido: d.mensaje.trim(),
+  asunto: d.asunto.trim(),
+  destinatarios: d.destinatarios,
+  enviar,
+});
+
+// BACKEND: GET /comunicados
 export async function listarComunicados(): Promise<Comunicado[]> {
   const res = await api<ComunicadoBackend[]>('/comunicados');
   return res.map(adaptarComunicado);
@@ -131,12 +150,7 @@ export async function listarContactos(): Promise<Contacto[]> {
   return api<Contacto[]>('/comunicados/contactos');
 }
 
-/** Resultado del envío por correo (null si no se envió por correo). */
-export type ResumenCorreos = { destinatarios: number; enviados: number; fallidos: number; sinCorreo: number };
-
-// CREAR
-// BACKEND: POST /comunicados. Si se envía ahora con el canal Correo, el backend manda el correo
-// a los destinatarios elegidos (copropietarios e inquilinos activos). WhatsApp no se toca.
+// BACKEND: POST /comunicados → guarda como borrador; con enviar: true además manda el correo
 export async function crearComunicado(
   d: ComunicadoForm,
   enviar: boolean,
@@ -144,19 +158,22 @@ export async function crearComunicado(
   const errores = validarComunicado(d, enviar);
   if (Object.keys(errores).length > 0) throw new Error(Object.values(errores)[0]);
 
-  const porCorreo = enviar && d.canales.includes('Correo');
-  const res = await apiPost<ComunicadoBackend & { correos: ResumenCorreos | null }>('/comunicados', {
-    titulo: d.titulo,
-    contenido: d.mensaje,
-    tipo: d.canales.includes('Correo') ? 'Correo' : 'WhatsApp', // Traducimos los canales al tipo
-    ...(porCorreo && {
-      enviar_correo: true,
-      asunto: d.asunto.trim() || d.titulo,
-      destinatarios: d.destinatarios,
-    }),
-  });
+  const res = await apiPost<RespuestaGuardar>('/comunicados', cuerpo(d, enviar));
+  return { comunicado: adaptarComunicado(res.comunicado), correos: res.correos };
+}
 
-  return { comunicado: adaptarComunicado(res), correos: res.correos ?? null };
+// BACKEND: PATCH /comunicados/:id → un borrador se edita y se puede enviar (enviar: true);
+// de uno enviado solo se corrige el texto (no se reenvía ni cambian los destinatarios)
+export async function actualizarComunicado(
+  id: number,
+  d: ComunicadoForm,
+  enviar: boolean,
+): Promise<{ comunicado: Comunicado; correos: ResumenCorreos | null }> {
+  const errores = validarComunicado(d, enviar);
+  if (Object.keys(errores).length > 0) throw new Error(Object.values(errores)[0]);
+
+  const res = await apiPatch<RespuestaGuardar>(`/comunicados/${id}`, cuerpo(d, enviar));
+  return { comunicado: adaptarComunicado(res.comunicado), correos: res.correos };
 }
 
 /** Texto para el aviso de la pantalla según cómo salió el envío por correo. */
@@ -167,21 +184,7 @@ export function textoResumenCorreos(r: ResumenCorreos): string {
   return partes.join(' ');
 }
 
-// ACTUALIZAR (El backend no tiene PATCH aún, pero lo dejamos listo)
-export async function actualizarComunicado(id: number, d: ComunicadoForm, enviar: boolean): Promise<Comunicado> {
-  const errores = validarComunicado(d, enviar);
-  if (Object.keys(errores).length > 0) throw new Error(Object.values(errores)[0]);
-
-  const res = await apiPatch<ComunicadoBackend>(`/comunicados/${id}`, {
-    titulo: d.titulo,
-    contenido: d.mensaje,
-    tipo: d.canales.includes('Correo') ? 'Correo' : 'WhatsApp',
-  });
-  
-  return adaptarComunicado(res);
-}
-
-// ELIMINAR
+// BACKEND: DELETE /comunicados/:id
 export async function eliminarComunicado(id: number): Promise<void> {
   await apiDelete(`/comunicados/${id}`);
 }

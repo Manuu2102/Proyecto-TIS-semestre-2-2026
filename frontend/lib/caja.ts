@@ -1,11 +1,11 @@
-import { api, apiDelete, apiDescargar, apiPatch, apiPost } from "./api";
+import { api, apiDescargar, apiPost } from "./api";
 
 // =====================================================================
-// Tipos que usa la pantalla (antes estaban dentro de page.tsx)
+// Tipos que usa la pantalla de caja
 // =====================================================================
 
 export type TipoCaja = "ENTRADA" | "SALIDA";
-export type OrigenCaja = "Manual" | "Ingreso" | "Gasto" | "Banco" | "Anulación";
+export type OrigenCaja = "Manual" | "Ingreso" | "Gasto" | "Anulación";
 export type Anulacion = { motivo: string; usuario: string; fecha: string; contrario: string };
 export type Caja = { abierta: boolean; fecha: string; monto: number };
 
@@ -23,43 +23,6 @@ export type MovCaja = {
   anulaA?: string;
 };
 
-export type TipoBanco =
-  | "Depósito"
-  | "Retiro"
-  | "Transferencia recibida"
-  | "Transferencia enviada"
-  | "Comisión"
-  | "Ajuste";
-export type OrigenBanco = "Manual" | "QR de expensas" | "Ingreso" | "Gasto" | "Caja";
-
-export type Cuenta = {
-  id: number;
-  banco: string;
-  numero: string;
-  titular: string;
-  apertura: number;
-  activa: boolean;
-};
-
-export type MovBanco = {
-  numero: string;
-  cuentaId: number;
-  fecha: string;
-  hora: string;
-  tipo: TipoBanco;
-  monto: number;
-  signo: 1 | -1;
-  referencia: string;
-  concepto: string;
-  origen: OrigenBanco;
-  saldoPosterior: number;
-  usuario: string;
-  conciliado: boolean;
-  vinculoCaja?: string;
-  adjunto?: string | null;
-  anulado?: Anulacion;
-  anulaA?: string;
-};
 
 // =====================================================================
 // Forma en que responde el backend (Prisma serializa Decimal/BigInt como string)
@@ -88,36 +51,6 @@ type MovCajaRaw = {
   usuario?: UsuarioRaw;
 };
 
-type CuentaRaw = {
-  id: string | number;
-  nombre: string;
-  banco: string;
-  numero_cuenta: string;
-  tipo_cuenta: string;
-  saldo: string | number;
-  activa: boolean;
-};
-
-type MovBancoRaw = {
-  numero: string;
-  cuenta_id: string | number;
-  fecha: string;
-  hora: string;
-  tipo: string;
-  monto: string | number;
-  signo: number;
-  referencia: string;
-  concepto: string;
-  origen: string;
-  saldo_posterior: string | number;
-  conciliado: boolean | null;
-  vinculo_caja: string | null;
-  adjunto: string | null;
-  anulado: boolean | null;
-  motivo_anulacion: string | null;
-  anula_a: string | null;
-  usuario?: UsuarioRaw;
-};
 
 // =====================================================================
 // Utilidades de conversión
@@ -195,39 +128,6 @@ function adaptarMovsCaja(lista: MovCajaRaw[]): MovCaja[] {
   }));
 }
 
-function adaptarCuenta(c: CuentaRaw): Cuenta {
-  return {
-    id: Number(c.id),
-    banco: c.banco,
-    numero: c.numero_cuenta,
-    titular: c.nombre,
-    apertura: num(c.saldo), // en la BD "saldo" es el saldo inicial; el actual se calcula con los movimientos
-    activa: c.activa,
-  };
-}
-
-function adaptarMovsBanco(lista: MovBancoRaw[]): MovBanco[] {
-  const contrarios = indexarContrarios(lista);
-  return lista.map((m) => ({
-    numero: m.numero,
-    cuentaId: Number(m.cuenta_id),
-    fecha: dia(m.fecha),
-    hora: hhmm(m.hora),
-    tipo: m.tipo as TipoBanco,
-    monto: num(m.monto),
-    signo: m.signo === -1 ? -1 : 1,
-    referencia: m.referencia,
-    concepto: m.concepto,
-    origen: m.origen as OrigenBanco,
-    saldoPosterior: num(m.saldo_posterior),
-    usuario: nombreDe(m.usuario),
-    conciliado: Boolean(m.conciliado),
-    ...(m.vinculo_caja ? { vinculoCaja: m.vinculo_caja } : {}),
-    adjunto: m.adjunto,
-    ...(m.anulado ? { anulado: datosAnulacion(m, contrarios) } : {}),
-    ...(m.anula_a ? { anulaA: m.anula_a } : {}),
-  }));
-}
 
 // =====================================================================
 // CAJA
@@ -310,87 +210,10 @@ export function exportarSaldoCaja(formato: "pdf" | "excel", corte: string, desde
 }
 
 // =====================================================================
-// CUENTAS BANCARIAS
-// =====================================================================
-
-// El backend ya no tiene bancos: no se consulta y se responde vacío
-export async function listarCuentas(): Promise<Cuenta[]> {
-  return [];
-}
-
-export async function crearCuenta(d: {
-  banco: string;
-  numero: string;
-  titular: string;
-  apertura: number;
-}): Promise<Cuenta> {
-  const c = await apiPost<CuentaRaw>("/cuentas-bancarias", {
-    nombre: d.titular,
-    banco: d.banco,
-    numero_cuenta: d.numero,
-    tipo_cuenta: "corriente", // el formulario aún no tiene este campo
-    saldo: d.apertura,
-  });
-  return adaptarCuenta(c);
-}
-
-export async function actualizarCuenta(
-  id: number,
-  d: { banco: string; numero: string; titular: string }
-): Promise<Cuenta> {
-  const c = await apiPatch<CuentaRaw>(`/cuentas-bancarias/${id}`, {
-    nombre: d.titular,
-    banco: d.banco,
-    numero_cuenta: d.numero,
-  });
-  return adaptarCuenta(c);
-}
-
-export function desactivarCuenta(id: number) {
-  return apiDelete<unknown>(`/cuentas-bancarias/${id}`);
-}
-
-// =====================================================================
-// MOVIMIENTOS BANCARIOS
-// =====================================================================
-
-// El backend ya no tiene bancos: no se consulta y se responde vacío
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export async function listarMovBanco(cuentaId?: number): Promise<MovBanco[]> {
-  return [];
-}
-
-export async function crearMovBanco(d: {
-  cuentaId: number;
-  fecha: string;
-  tipo: TipoBanco;
-  signo: 1 | -1;
-  monto: number;
-  referencia: string;
-  concepto: string;
-}): Promise<MovBanco> {
-  const raw = await apiPost<MovBancoRaw>("/bancos/movimientos", d);
-  return adaptarMovsBanco([raw])[0];
-}
-
-export function anularMovBanco(numero: string, motivo: string) {
-  return apiPost<unknown>(`/bancos/movimientos/${encodeURIComponent(numero)}/anular`, { motivo });
-}
-
-export function conciliarMovBanco(numero: string) {
-  return apiPost<unknown>(`/bancos/movimientos/${encodeURIComponent(numero)}/conciliar`);
-}
-
-// =====================================================================
 // Carga inicial de toda la pantalla
 // =====================================================================
 
 export async function cargarTodo() {
-  const [caja, cajaMovs, cuentas, movBanco] = await Promise.all([
-    obtenerCaja(),
-    listarMovCaja(),
-    listarCuentas(),
-    listarMovBanco(),
-  ]);
-  return { caja, cajaMovs, cuentas, movBanco };
+  const [caja, cajaMovs] = await Promise.all([obtenerCaja(), listarMovCaja()]);
+  return { caja, cajaMovs };
 }

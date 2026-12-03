@@ -14,16 +14,21 @@ import { MUTED, bs, fechaLarga, nombrePeriodo } from "../../../lib/mi-cuenta";
 type EstadoPeticion = "en_revision" | "aprobada" | "rechazada";
 
 // GET /expensas/peticiones
+type TipoPeticion = "expensa" | "anticipo";
+
 type Peticion = {
   id: string;
-  id_pago_expensa: string;
+  tipo: TipoPeticion; // pago de una expensa o pago anticipado (saldo a favor)
+  id_pago_expensa: string | null;
   departamento: number | null;
   estado: EstadoPeticion;
   motivo_rechazo: string | null;
   enviada: string; // ISO
   fecha_revision: string | null;
   foto: { mime: string; peso: number };
-  deuda: { periodo: string; vencimiento: string; monto: number; mora: number; total: number };
+  total: number; // total de la deuda o monto anticipado
+  // Solo en las de expensa
+  deuda: { periodo: string; vencimiento: string; monto: number; mora: number; total: number } | null;
   copropietario: { id: string; nombre: string };
   revisor: { id: string; nombre: string } | null;
 };
@@ -32,8 +37,17 @@ type Peticion = {
 // LLAMADAS AL BACKEND
 // =====================================================================
 
-// BACKEND: GET /expensas/peticiones?estado=en_revision|aprobada|rechazada
-const cargarPeticionesApi = (estado: EstadoPeticion) => api<Peticion[]>(`/expensas/peticiones?estado=${estado}`);
+// BACKEND: GET /expensas/peticiones?estado=en_revision|aprobada|rechazada&tipo=expensa|anticipo
+const cargarPeticionesApi = (estado: EstadoPeticion, tipo: TipoPeticion | "") =>
+  api<Peticion[]>(`/expensas/peticiones?estado=${estado}${tipo ? `&tipo=${tipo}` : ""}`);
+
+const TIPO_PETICION: Record<TipoPeticion, string> = {
+  expensa: "Pago de expensa",
+  anticipo: "Pago anticipado",
+};
+
+/** "Noviembre 2026" o "pago anticipado", para los mensajes. */
+const queCubre = (p: Peticion) => (p.deuda ? nombrePeriodo(p.deuda.periodo) : "pago anticipado");
 
 // BACKEND: GET /expensas/peticiones/{id}/foto → foto del comprobante
 const cargarFotoApi = (id: string) => apiArchivoUrl(`/expensas/peticiones/${id}/foto`);
@@ -180,6 +194,7 @@ function PanelQr() {
 export default function PeticionesPagoPage() {
   const [confirmar, modalConfirmar] = useConfirm();
   const [estado, setEstado] = useState<EstadoPeticion>("en_revision");
+  const [filtroTipo, setFiltroTipo] = useState<TipoPeticion | "">("");
   const [peticiones, setPeticiones] = useState<Peticion[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
@@ -196,14 +211,14 @@ export default function PeticionesPagoPage() {
   const [errorAccion, setErrorAccion] = useState("");
 
   useEffect(() => {
-    cargarPeticionesApi(estado)
+    cargarPeticionesApi(estado, filtroTipo)
       .then((p) => {
         setPeticiones(p);
         setError("");
       })
       .catch((e) => setError(e instanceof Error ? e.message : "No se pudieron cargar las peticiones."))
       .finally(() => setCargando(false));
-  }, [estado, version]);
+  }, [estado, filtroTipo, version]);
 
   // La foto se pide al abrir el modal y se libera al cerrarlo
   useEffect(() => {
@@ -242,8 +257,10 @@ export default function PeticionesPagoPage() {
     if (!abierta || procesando) return;
     const ok = await confirmar({
       title: "Aprobar pago",
-      message: <>¿Aprobar el comprobante del Dpto. <strong>{abierta.departamento ?? "—"}</strong> por <strong>{bs(abierta.deuda.total)}</strong> ({nombrePeriodo(abierta.deuda.periodo)})?</>,
-      warning: "La deuda quedará marcada como pagada. Confirma que el depósito llegó a la cuenta.",
+      message: <>¿Aprobar el comprobante del Dpto. <strong>{abierta.departamento ?? "—"}</strong> por <strong>{bs(abierta.total)}</strong> ({queCubre(abierta)})?</>,
+      warning: abierta.deuda
+        ? "La deuda quedará marcada como pagada. Confirma que el depósito llegó a la cuenta."
+        : "El monto se cargará como saldo a favor del departamento y pagará sus deudas pendientes. Confirma que el depósito llegó a la cuenta.",
       confirmText: "Sí, aprobar",
       tone: "primary",
     });
@@ -252,7 +269,11 @@ export default function PeticionesPagoPage() {
     setErrorAccion("");
     try {
       await aprobarApi(abierta.id);
-      setAviso(`Pago aprobado: Dpto. ${abierta.departamento ?? "—"}, ${nombrePeriodo(abierta.deuda.periodo)}. La deuda quedó pagada.`);
+      setAviso(
+        abierta.deuda
+          ? `Pago aprobado: Dpto. ${abierta.departamento ?? "—"}, ${nombrePeriodo(abierta.deuda.periodo)}. La deuda quedó pagada.`
+          : `Pago anticipado aprobado: Dpto. ${abierta.departamento ?? "—"}, ${bs(abierta.total)} cargados como saldo a favor.`
+      );
       setAbierta(null);
       setVersion((v) => v + 1);
     } catch (e) {
@@ -270,8 +291,8 @@ export default function PeticionesPagoPage() {
     }
     const ok = await confirmar({
       title: "Rechazar comprobante",
-      message: <>¿Rechazar el comprobante del Dpto. <strong>{abierta.departamento ?? "—"}</strong> ({nombrePeriodo(abierta.deuda.periodo)})?</>,
-      warning: "Se notificará al copropietario con el motivo y tendrá que enviar un nuevo comprobante.",
+      message: <>¿Rechazar el comprobante del Dpto. <strong>{abierta.departamento ?? "—"}</strong> ({queCubre(abierta)})?</>,
+      warning: "Se notificará al residente con el motivo y tendrá que enviar un nuevo comprobante.",
       confirmText: "Sí, rechazar",
     });
     if (!ok) return;
@@ -279,7 +300,7 @@ export default function PeticionesPagoPage() {
     setErrorAccion("");
     try {
       await rechazarApi(abierta.id, motivo.trim());
-      setAviso(`Comprobante rechazado: Dpto. ${abierta.departamento ?? "—"}, ${nombrePeriodo(abierta.deuda.periodo)}.`);
+      setAviso(`Comprobante rechazado: Dpto. ${abierta.departamento ?? "—"}, ${queCubre(abierta)}.`);
       setAbierta(null);
       setVersion((v) => v + 1);
     } catch (e) {
@@ -297,7 +318,7 @@ export default function PeticionesPagoPage() {
         <div>
           <p className="eyebrow">FINANZAS</p>
           <h1>Peticiones de pago</h1>
-          <p>Revisa los comprobantes que envían los copropietarios y administra el QR de cobro del edificio.</p>
+          <p>Revisa los comprobantes de pago de expensas y de pagos anticipados, y administra el QR de cobro del edificio.</p>
         </div>
       </div>
 
@@ -310,8 +331,20 @@ export default function PeticionesPagoPage() {
           <div className="panel-toolbar">
             <div>
               <h3>Comprobantes enviados</h3>
-              <p>Al aprobar, la deuda queda pagada. Al rechazar, vuelve a pendiente (o vencida, con su mora).</p>
+              <p>Expensa: al aprobar la deuda queda pagada; al rechazar vuelve a pendiente. Anticipo: al aprobar queda como saldo a favor.</p>
             </div>
+            <select
+              value={filtroTipo}
+              onChange={(e) => {
+                setCargando(true);
+                setFiltroTipo(e.target.value as TipoPeticion | "");
+              }}
+              aria-label="Filtrar por tipo"
+            >
+              <option value="">Todos los tipos</option>
+              <option value="expensa">Pago de expensa</option>
+              <option value="anticipo">Pago anticipado</option>
+            </select>
           </div>
           <div className="role-tabs" role="tablist" aria-label="Filtrar por estado">
             {PESTANAS.map((t) => (
@@ -340,6 +373,7 @@ export default function PeticionesPagoPage() {
                 <thead>
                   <tr>
                     <th>Enviada</th>
+                    <th>Tipo</th>
                     <th>Departamento</th>
                     <th>Período</th>
                     <th style={{ textAlign: "right" }}>Total</th>
@@ -351,14 +385,15 @@ export default function PeticionesPagoPage() {
                   {peticiones.map((p) => (
                     <tr key={p.id}>
                       <td>{fechaHora(p.enviada)}</td>
+                      <td><span className="tag">{TIPO_PETICION[p.tipo]}</span></td>
                       <td>
                         <strong>Dpto. {p.departamento ?? "—"}</strong>
                         <small>{p.copropietario.nombre}</small>
                       </td>
-                      <td>{nombrePeriodo(p.deuda.periodo)}</td>
+                      <td>{p.deuda ? nombrePeriodo(p.deuda.periodo) : "—"}</td>
                       <td style={{ textAlign: "right" }}>
-                        <span className="money" style={{ fontWeight: 500 }}>{bs(p.deuda.total)}</span>
-                        {p.deuda.mora > 0 && <small style={{ display: "block", ...MUTED, fontSize: 10 }}>incluye mora {bs(p.deuda.mora)}</small>}
+                        <span className="money" style={{ fontWeight: 500 }}>{bs(p.total)}</span>
+                        {p.deuda && p.deuda.mora > 0 && <small style={{ display: "block", ...MUTED, fontSize: 10 }}>incluye mora {bs(p.deuda.mora)}</small>}
                       </td>
                       <td><span className={ESTADO_PETICION[p.estado].clase}>{ESTADO_PETICION[p.estado].texto}</span></td>
                       <td style={{ textAlign: "right" }}>
@@ -414,12 +449,19 @@ export default function PeticionesPagoPage() {
 
               <div className="role-list" style={{ padding: 0 }}>
                 <div><span>Departamento</span><b>Dpto. {abierta.departamento ?? "—"}</b></div>
-                <div><span>Copropietario</span><b>{abierta.copropietario.nombre}</b></div>
-                <div><span>Período</span><b>{nombrePeriodo(abierta.deuda.periodo)}</b></div>
-                <div><span>Vencimiento</span><b>{fechaLarga(abierta.deuda.vencimiento)}</b></div>
-                <div><span>Expensa y extras</span><b>{bs(abierta.deuda.monto)}</b></div>
-                <div><span>Mora</span><b>{bs(abierta.deuda.mora)}</b></div>
-                <div><span><strong>Total a cobrar</strong></span><b style={{ color: "#B03030", fontSize: 13 }}>{bs(abierta.deuda.total)}</b></div>
+                <div><span>Tipo</span><b>{TIPO_PETICION[abierta.tipo]}</b></div>
+                <div><span>Enviada por</span><b>{abierta.copropietario.nombre}</b></div>
+                {abierta.deuda ? (
+                  <>
+                    <div><span>Período</span><b>{nombrePeriodo(abierta.deuda.periodo)}</b></div>
+                    <div><span>Vencimiento</span><b>{fechaLarga(abierta.deuda.vencimiento)}</b></div>
+                    <div><span>Expensa y extras</span><b>{bs(abierta.deuda.monto)}</b></div>
+                    <div><span>Mora</span><b>{bs(abierta.deuda.mora)}</b></div>
+                    <div><span><strong>Total a cobrar</strong></span><b style={{ color: "#B03030", fontSize: 13 }}>{bs(abierta.deuda.total)}</b></div>
+                  </>
+                ) : (
+                  <div><span><strong>Monto anticipado</strong></span><b style={{ color: "#B03030", fontSize: 13 }}>{bs(abierta.total)}</b></div>
+                )}
                 <div><span>Enviada</span><b>{fechaHora(abierta.enviada)}</b></div>
                 <div><span>Estado</span><b><span className={ESTADO_PETICION[abierta.estado].clase}>{ESTADO_PETICION[abierta.estado].texto}</span></b></div>
                 {abierta.motivo_rechazo && <div><span>Motivo del rechazo</span><b>{abierta.motivo_rechazo}</b></div>}

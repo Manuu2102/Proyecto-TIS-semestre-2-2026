@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import styles from "./login.module.css";
+import { guardarSesion } from "../../../lib/sesion";
 
 function Icon({
   children,
@@ -110,20 +111,24 @@ export default function LoginPage() {
     }
     const usuario = data.usuario;
     const roles: string[] = usuario.roles ?? [];
-    const prioridad = ["ADMINISTRADOR", "DIRECTORIO", "COPROPIETARIO", "INQUILINO", "CONSULTA"];
-    const rol = prioridad.find((r) => roles.includes(r)) ?? "CONSULTA";
+    // Solo estos tres roles entran al sistema (el backend ya rechaza a los demás)
+    const prioridad = ["ADMINISTRADOR", "COPROPIETARIO", "INQUILINO"];
+    const rol = prioridad.find((r) => roles.map((x) => x.toUpperCase()).includes(r));
+    if (!rol) {
+      setError("Tu rol no tiene acceso al sistema.");
+      return;
+    }
 
-    if (remember) localStorage.setItem("edificio_remember", "true");
-
-    sessionStorage.setItem("sesionActiva", "true");
-    sessionStorage.setItem("token", data.access_token);
-    sessionStorage.setItem("refreshToken", data.refresh_token);
-    sessionStorage.setItem("rolUsuario", rol); 
-    sessionStorage.setItem(
-      "nombreUsuario",
-      `${usuario.nombre ?? ""} ${usuario.apellido ?? ""}`.trim() || usuario.email
+    // Con "Recordarme" la sesión sigue abierta aunque se cierre el navegador
+    guardarSesion(
+      {
+        token: data.access_token,
+        refreshToken: data.refresh_token,
+        rolUsuario: rol,
+        nombreUsuario: `${usuario.nombre ?? ""} ${usuario.apellido ?? ""}`.trim() || usuario.email,
+      },
+      remember
     );
-    sessionStorage.setItem("departamentoUsuario", usuario.departamento ?? "Sin unidad");
 
     router.push("/dashboard"); 
   } catch {

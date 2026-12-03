@@ -38,14 +38,14 @@ export class ExpensasController {
 
   /** Departamentos, deudas pendientes y saldo a favor, para la pantalla de pagos. */
   @Get('pagos/resumen')
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   resumenPagos() {
     return this.expensas.resumenPagos();
   }
 
   /** Pagos de expensas y depósitos de fondos, del más nuevo al más antiguo. */
   @Get('pagos/historial')
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   historialPagos() {
     return this.expensas.historialPagos();
   }
@@ -61,7 +61,7 @@ export class ExpensasController {
 
   /** Regla de mora vigente. */
   @Get('mora/regla')
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   obtenerReglaMora() {
     return this.expensas.obtenerReglaMora();
   }
@@ -78,27 +78,27 @@ export class ExpensasController {
   }
 
   @Get('mensuales')
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   listarMensuales(@Query('periodo') periodo?: string) {
     return this.expensas.listarMensuales(periodo);
   }
 
   /** Meses que tienen deudas, del más nuevo al más antiguo. */
   @Get('periodos')
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   listarPeriodos() {
     return this.expensas.listarPeriodos();
   }
 
   @Get('departamentos')
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   listarDepartamentos() {
     return this.expensas.listarDepartamentos();
   }
 
   /** Conceptos y montos de expensa por categoría (A, B, C). */
   @Get('tarifas')
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   listarTarifas() {
     return this.expensas.listarTarifas();
   }
@@ -111,21 +111,21 @@ export class ExpensasController {
 
   /** Departamentos para el buscador del estado de cuenta. */
   @Get('estado-cuenta')
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   departamentosEstadoCuenta() {
     return this.expensas.departamentosEstadoCuenta();
   }
 
   /** Estado de cuenta de un departamento, por su número. */
   @Get('estado-cuenta/:numero')
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   estadoCuenta(@Param('numero', ParseIntPipe) numero: number) {
     return this.expensas.estadoCuenta(numero);
   }
 
   /** Estado de cuenta en PDF o Excel: ?formato=pdf|excel */
   @Get('estado-cuenta/:numero/exportar')
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   async exportarEstadoCuenta(
     @Param('numero', ParseIntPipe) numero: number,
     @Query() q: FormatoDto,
@@ -136,7 +136,7 @@ export class ExpensasController {
 
   /** Saldos pendientes en PDF o Excel, con los filtros y el orden de la pantalla. */
   @Get('pagos/resumen/exportar')
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   async exportarSaldos(@Query() q: ExportarSaldosDto, @CurrentUser('id') idUsuario: string) {
     return descarga(await this.exportar.exportarSaldos(q, idUsuario));
   }

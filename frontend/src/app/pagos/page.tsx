@@ -377,9 +377,7 @@ type AnticipoEntrada = {
   idDepartamento: string;
   departamento: number;
   monto: number;
-  fecha: string;
   metodo: string;
-  referencia: string;
   usuario: string;
 };
 
@@ -390,24 +388,11 @@ async function registrarAnticipoApi(anticipo: AnticipoEntrada) {
     body: JSON.stringify({
       id_departamento: Number(anticipo.idDepartamento),
       monto: anticipo.monto,
-      fecha: anticipo.fecha,
       metodo: anticipo.metodo,
-      referencia: anticipo.referencia || undefined,
+      // La fecha la pone el backend: siempre la de hoy
     }),
   });
-
-  const movimiento: Movimiento = {
-    id: `D-${Date.now()}`,
-    fecha: anticipo.fecha,
-    departamento: anticipo.departamento,
-    tipo: "Pago anticipado registrado",
-    monto: anticipo.monto,
-    metodo: anticipo.metodo,
-    referencia: anticipo.referencia,
-    usuario: anticipo.usuario,
-  };
-
-  return { movimiento };
+  // La pantalla vuelve a pedir el historial al backend después de registrar
 }
 
 // BACKEND: PUT /expensas/mora/regla
@@ -581,22 +566,27 @@ export default function PagosPage() {
   const [exito, setExito] = useState("");
   const [errorCarga, setErrorCarga] = useState("");
 
-  useEffect(() => {
-    cargarPagosApi()
-      .then((datos) => {
-        setDepartamentos(datos.departamentos);
-        setExpensas(datos.expensas);
-        setAFavor(datos.aFavor);
-        setHistorial(datos.historial);
-        setRegla(datos.regla);
-      })
-      .catch((error) =>
-        setErrorCarga(
-          error instanceof Error
-            ? error.message
-            : "No se pudieron cargar los pagos."
-        )
+  /** Vuelve a pedir todo al backend para que la pantalla muestre el estado real tras cada acción. */
+  async function recargar() {
+    try {
+      const datos = await cargarPagosApi();
+      setDepartamentos(datos.departamentos);
+      setExpensas(datos.expensas);
+      setAFavor(datos.aFavor);
+      setHistorial(datos.historial);
+      setRegla(datos.regla);
+      setErrorCarga("");
+    } catch (error) {
+      setErrorCarga(
+        error instanceof Error
+          ? error.message
+          : "No se pudieron cargar los pagos."
       );
+    }
+  }
+
+  useEffect(() => {
+    recargar();
   }, []);
 
   const periodos = [...new Set(expensas.map((e) => e.periodo))].sort();
@@ -638,9 +628,6 @@ export default function PagosPage() {
   const [antOpen, setAntOpen] = useState(false);
   const [antDepto, setAntDepto] = useState("");
   const [antMonto, setAntMonto] = useState("");
-  const [antFecha, setAntFecha] = useState("");
-  const [antMetodo, setAntMetodo] = useState(METODOS[0]);
-  const [antRef, setAntRef] = useState("");
   const [guardandoAnt, setGuardandoAnt] = useState(false);
   const [errorAnt, setErrorAnt] = useState("");
 
@@ -827,9 +814,8 @@ export default function PagosPage() {
 
       setRegla(nueva);
 
-      // La mora la recalcula el backend: se vuelven a pedir las deudas
-      const datos = await cargarPagosApi();
-      setExpensas(datos.expensas);
+      // La mora la recalcula el backend: se vuelve a pedir todo
+      await recargar();
 
       setReglaOpen(false);
       setExito(`Reglas actualizadas: ${textoRegla(nueva)}.`);
@@ -904,8 +890,7 @@ export default function PagosPage() {
 
   const anticipoValido =
     !!deptoAnt &&
-    antMontoNum !== null &&
-    antFecha !== "";
+    antMontoNum !== null;
 
   // Acciones generales
   function cambiarFiltro(accion: () => void) {
@@ -989,9 +974,6 @@ export default function PagosPage() {
     setExito("");
     setAntDepto(numero !== undefined ? String(numero) : "");
     setAntMonto("");
-    setAntFecha(hoyISO());
-    setAntMetodo(METODOS[0]);
-    setAntRef("");
     setErrorAnt("");
     setAntOpen(true);
   }
@@ -1027,23 +1009,8 @@ export default function PagosPage() {
         usuario: readNombre(),
       });
 
-      setExpensas((anteriores) =>
-        anteriores.map((item) =>
-          item.id === expensa.id
-            ? {
-                ...item,
-                montoRestante: respuesta.montoRestante,
-                moraRestante: respuesta.moraRestante,
-                moraPagada: respuesta.moraPagada,
-              }
-            : item
-        )
-      );
-
-      setHistorial((anterior) => [
-        respuesta.movimiento,
-        ...anterior,
-      ]);
+      // Se recargan deudas, saldos e historial desde el backend
+      await recargar();
 
       setRecibo(respuesta.recibo);
       setPagoPaso("recibo");
@@ -1085,27 +1052,17 @@ export default function PagosPage() {
     setErrorAnt("");
 
     try {
-      const respuesta = await registrarAnticipoApi({
+      await registrarAnticipoApi({
         idDepartamento: deptoAnt.id,
         departamento: deptoAnt.numero,
         monto: antMontoNum,
-        fecha: antFecha,
-        metodo: antMetodo,
-        referencia: antRef.trim(),
+        // El admin no elige método: se registra con el método del sistema
+        metodo: METODOS[0],
         usuario: readNombre(),
       });
 
-      setAFavor((anterior) => ({
-        ...anterior,
-        [deptoAnt.numero]: r2(
-          (anterior[deptoAnt.numero] ?? 0) + antMontoNum
-        ),
-      }));
-
-      setHistorial((anterior) => [
-        respuesta.movimiento,
-        ...anterior,
-      ]);
+      // Se recargan saldos a favor e historial desde el backend
+      await recargar();
 
       setExito(
         `Pago anticipado de ${bs(antMontoNum)} registrado para el Dpto. ${deptoAnt.numero}.`
@@ -2144,38 +2101,9 @@ export default function PagosPage() {
               <span>
                 Fecha <b>*</b>
               </span>
-              <input
-                type="date"
-                max={hoyISO()}
-                value={antFecha}
-                onChange={(e) => setAntFecha(e.target.value)}
-              />
+              <input value={fechaCorta(hoyISO())} readOnly disabled />
             </label>
 
-            <label className="field">
-              <span>
-                Método de pago <b>*</b>
-              </span>
-              <select
-                value={antMetodo}
-                onChange={(e) => setAntMetodo(e.target.value)}
-              >
-                {METODOS.map((metodo) => (
-                  <option key={metodo} value={metodo}>
-                    {metodo}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="field">
-              <span>Referencia</span>
-              <input
-                value={antRef}
-                onChange={(e) => setAntRef(e.target.value)}
-                placeholder="N.º de operación (opcional)"
-              />
-            </label>
           </div>
 
           {mensajeAntMonto && (

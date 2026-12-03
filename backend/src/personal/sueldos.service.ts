@@ -3,6 +3,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { registrarAuditoria } from '../lib/auditoria.js';
 import { ahora as relojAhora } from '../expensas/reloj.js';
+import { CajaService } from '../caja/caja.service.js';
+import { nombreEmpleado, registrarPagoPersonalComoGasto } from './egreso-personal.js';
 
 export const METODOS_PAGO = ['Efectivo', 'Transferencia'];
 export const TIPOS_COMPROBANTE = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'];
@@ -54,7 +56,10 @@ export function validarMetodoYComprobante(metodo: string | undefined, archivo: E
  */
 @Injectable()
 export class SueldosService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly caja: CajaService,
+  ) {}
 
   private async tipoId(nombre: 'Sueldo' | 'Anticipo') {
     const tipo = await this.prisma.tipo_pago.upsert({ where: { nombre }, update: {}, create: { nombre } });
@@ -272,6 +277,19 @@ export class SueldosService {
         omit: { comprobante_contenido: true },
         include: { tipo_pago: { select: { nombre: true } } },
       });
+
+      // Lo que se paga (el neto) sale de caja y queda como egreso
+      const empleado = await tx.personal.findUniqueOrThrow({
+        where: { id: sueldo.id_personal },
+        select: { nombre: true, apellido_paterno: true },
+      });
+      await registrarPagoPersonalComoGasto(tx, this.caja, {
+        fecha: hoy,
+        monto: neto,
+        metodo: metodo!,
+        descripcion: `Sueldo${sueldo.periodo ? ` de ${textoPeriodo(sueldo.periodo)}` : ''} - ${nombreEmpleado(empleado)}`,
+        idUsuario,
+      });
       await registrarAuditoria(tx, {
         tabla: 'pago_personal',
         registroId: sueldo.id,
@@ -282,6 +300,6 @@ export class SueldosService {
       });
 
       return { ...pagado, bruto, descuento, neto, tiene_comprobante: true };
-    });
+    }, { maxWait: 15000, timeout: 30000 });
   }
 }

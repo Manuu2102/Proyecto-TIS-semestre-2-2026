@@ -76,6 +76,36 @@ export default function MantenimientoPage() {
     }
   }
 
+  // TEMPORAL (pruebas): borra todos los ingresos y egresos y sus movimientos de caja
+  const [borrandoIE, setBorrandoIE] = useState(false);
+  const [mensajeIE, setMensajeIE] = useState<{ tipo: "success" | "error"; texto: string } | null>(null);
+
+  async function borrarIngresosEgresos() {
+    const ok = await confirmar({
+      title: "Borrar ingresos y egresos",
+      message: "Se borrarán TODOS los ingresos y egresos, junto con sus movimientos en caja.",
+      warning: "Esto no se puede deshacer.",
+      confirmText: "Sí, borrar todo",
+    });
+    if (!ok) return;
+    setBorrandoIE(true);
+    setMensajeIE(null);
+    try {
+      const r = await api<Record<string, number>>("/dev/expensas/ingresos-egresos", {
+        method: "DELETE",
+        body: JSON.stringify({ confirmar: "BORRAR" }),
+      });
+      setMensajeIE({
+        tipo: "success",
+        texto: `Datos borrados: ${r.ingreso} ingresos, ${r.gasto} egresos y ${r.movimiento_caja} movimientos de caja.`,
+      });
+    } catch (e) {
+      setMensajeIE({ tipo: "error", texto: textoError(e) });
+    } finally {
+      setBorrandoIE(false);
+    }
+  }
+
   function recibir(r: EstadoReloj) {
     setReloj(r);
     setDiferenciaMs(Number.isFinite(r.instanteSimuladoMs) ? r.instanteSimuladoMs - Date.now() : 0);
@@ -221,6 +251,27 @@ export default function MantenimientoPage() {
           <div>
             <button className="btn btn-primary" disabled={borrando} onClick={borrarDatos}>
               {borrando ? "Borrando…" : "Borrar datos de prueba"}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* TEMPORAL: solo para pruebas */}
+      <section className="panel" style={{ marginTop: 20 }}>
+        <div className="panel-toolbar">
+          <div>
+            <h3>Borrar ingresos y egresos (pruebas)</h3>
+            <p>
+              Borra todos los ingresos y egresos y sus movimientos en caja. Los demás movimientos
+              de caja se mantienen.
+            </p>
+          </div>
+        </div>
+        <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
+          {mensajeIE && <div className={`alert alert-${mensajeIE.tipo}`}>{mensajeIE.texto}</div>}
+          <div>
+            <button className="btn btn-primary" disabled={borrandoIE} onClick={borrarIngresosEgresos}>
+              {borrandoIE ? "Borrando…" : "Borrar ingresos y egresos"}
             </button>
           </div>
         </div>

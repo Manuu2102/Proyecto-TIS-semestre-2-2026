@@ -678,8 +678,10 @@ model departamento {
   deuda                                                               Decimal                @default(0) @db.Decimal(12, 2)
   tipo_departamento_departamento_tipo_departamentoTotipo_departamento tipo_departamento?     @relation("departamento_tipo_departamentoTotipo_departamento", fields: [tipo_departamento], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_departamento_tipo_departamento")
   departamento_baulera                                                departamento_baulera[]
+  departamento_foto                                                   departamento_foto[]
   departamento_parqueo                                                departamento_parqueo[]
   departamento_usuario                                                departamento_usuario[]
+  peticion_pago                                                       peticion_pago[]
 
   @@schema("public")
 }
@@ -809,28 +811,28 @@ model funciones {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model gasto {
-  id                                      BigInt               @id @default(autoincrement())
-  fecha                                   DateTime             @db.Date
-  monto                                   Decimal              @db.Decimal(12, 2)
-  id_categoria                            BigInt
-  proveedor                               String?              @db.VarChar(255)
-  descripcion                             String?              @db.VarChar(255)
-  metodo                                  String               @db.VarChar(20)
+  id                                      BigInt                @id @default(autoincrement())
+  fecha                                   DateTime              @db.Date
+  monto                                   Decimal               @db.Decimal(12, 2)
+  id_categoria                            BigInt?
+  proveedor                               String?               @db.VarChar(255)
+  descripcion                             String?               @db.VarChar(255)
+  metodo                                  String                @db.VarChar(20)
   id_cuenta                               BigInt?
-  anulado                                 Boolean              @default(false)
-  motivo_anulacion                        String?              @db.VarChar(255)
-  id_usuario                              String               @db.Uuid
-  created_at                              DateTime             @default(now()) @db.Timestamp(6)
-  updated_at                              DateTime             @default(now()) @db.Timestamp(6)
-  comprobante_nombre                      String?              @db.VarChar(255)
+  anulado                                 Boolean               @default(false)
+  motivo_anulacion                        String?               @db.VarChar(255)
+  id_usuario                              String                @db.Uuid
+  created_at                              DateTime              @default(now()) @db.Timestamp(6)
+  updated_at                              DateTime              @default(now()) @db.Timestamp(6)
+  comprobante_nombre                      String?               @db.VarChar(255)
   comprobante_contenido                   Bytes?
-  comprobante_mime                        String?              @db.VarChar(100)
+  comprobante_mime                        String?               @db.VarChar(100)
   comprobante_peso                        BigInt?
-  fecha_anulacion                         DateTime?            @db.Timestamptz(6)
-  id_usuario_anulo                        String?              @db.Uuid
-  categoria_movimiento                    categoria_movimiento @relation(fields: [id_categoria], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_gasto_categoria")
-  usuario                                 usuario              @relation(fields: [id_usuario], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_gasto_usuario")
-  usuario_gasto_id_usuario_anuloTousuario usuario?             @relation("gasto_id_usuario_anuloTousuario", fields: [id_usuario_anulo], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  fecha_anulacion                         DateTime?             @db.Timestamptz(6)
+  id_usuario_anulo                        String?               @db.Uuid
+  categoria_movimiento                    categoria_movimiento? @relation(fields: [id_categoria], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_gasto_categoria")
+  usuario                                 usuario               @relation(fields: [id_usuario], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_gasto_usuario")
+  usuario_gasto_id_usuario_anuloTousuario usuario?              @relation("gasto_id_usuario_anuloTousuario", fields: [id_usuario_anulo], references: [id], onDelete: NoAction, onUpdate: NoAction)
   movimiento_caja                         movimiento_caja?
 
   @@index([id_categoria], map: "idx_gasto_categoria")
@@ -852,27 +854,27 @@ model historial_personal {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model ingreso {
-  id                                        BigInt               @id @default(autoincrement())
-  fecha                                     DateTime             @db.Date
-  monto                                     Decimal              @db.Decimal(12, 2)
-  id_categoria                              BigInt
-  descripcion                               String?              @db.VarChar(255)
-  metodo                                    String               @db.VarChar(20)
+  id                                        BigInt                @id @default(autoincrement())
+  fecha                                     DateTime              @db.Date
+  monto                                     Decimal               @db.Decimal(12, 2)
+  id_categoria                              BigInt?
+  descripcion                               String?               @db.VarChar(255)
+  metodo                                    String                @db.VarChar(20)
   id_cuenta                                 BigInt?
-  anulado                                   Boolean              @default(false)
-  motivo_anulacion                          String?              @db.VarChar(255)
-  id_usuario                                String               @db.Uuid
-  created_at                                DateTime             @default(now()) @db.Timestamp(6)
-  updated_at                                DateTime             @default(now()) @db.Timestamp(6)
-  comprobante_nombre                        String?              @db.VarChar(255)
+  anulado                                   Boolean               @default(false)
+  motivo_anulacion                          String?               @db.VarChar(255)
+  id_usuario                                String                @db.Uuid
+  created_at                                DateTime              @default(now()) @db.Timestamp(6)
+  updated_at                                DateTime              @default(now()) @db.Timestamp(6)
+  comprobante_nombre                        String?               @db.VarChar(255)
   comprobante_contenido                     Bytes?
-  comprobante_mime                          String?              @db.VarChar(100)
+  comprobante_mime                          String?               @db.VarChar(100)
   comprobante_peso                          BigInt?
-  fecha_anulacion                           DateTime?            @db.Timestamptz(6)
-  id_usuario_anulo                          String?              @db.Uuid
-  categoria_movimiento                      categoria_movimiento @relation(fields: [id_categoria], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_ingreso_categoria")
-  usuario                                   usuario              @relation(fields: [id_usuario], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_ingreso_usuario")
-  usuario_ingreso_id_usuario_anuloTousuario usuario?             @relation("ingreso_id_usuario_anuloTousuario", fields: [id_usuario_anulo], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  fecha_anulacion                           DateTime?             @db.Timestamptz(6)
+  id_usuario_anulo                          String?               @db.Uuid
+  categoria_movimiento                      categoria_movimiento? @relation(fields: [id_categoria], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_ingreso_categoria")
+  usuario                                   usuario               @relation(fields: [id_usuario], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_ingreso_usuario")
+  usuario_ingreso_id_usuario_anuloTousuario usuario?              @relation("ingreso_id_usuario_anuloTousuario", fields: [id_usuario_anulo], references: [id], onDelete: NoAction, onUpdate: NoAction)
   movimiento_caja                           movimiento_caja?
 
   @@index([id_categoria], map: "idx_ingreso_categoria")
@@ -1117,35 +1119,37 @@ model tipo_pago {
 
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model usuario {
-  id                                                        String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  ci                                                        String                 @unique @db.VarChar(255)
-  nombres                                                   String                 @db.VarChar(20)
-  apellido_materno                                          String?                @db.VarChar(20)
-  apellido_paterno                                          String                 @db.VarChar(20)
-  sexo                                                      String                 @db.VarChar(1)
-  fecha_de_nacimiento                                       DateTime               @db.Date
-  email                                                     String                 @unique @db.VarChar(255)
+  id                                                        String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ci                                                        String                    @unique @db.VarChar(255)
+  nombres                                                   String                    @db.VarChar(20)
+  apellido_materno                                          String?                   @db.VarChar(20)
+  apellido_paterno                                          String                    @db.VarChar(20)
+  sexo                                                      String                    @db.VarChar(1)
+  fecha_de_nacimiento                                       DateTime                  @db.Date
+  email                                                     String                    @unique @db.VarChar(255)
   estatus                                                   Boolean
-  fecha_de_registro                                         DateTime               @db.Date
-  telefono                                                  String                 @db.VarChar(255)
-  created_at                                                DateTime               @default(now()) @db.Timestamp(6)
-  updated_at                                                DateTime               @default(now()) @db.Timestamp(6)
+  fecha_de_registro                                         DateTime                  @db.Date
+  telefono                                                  String                    @db.VarChar(255)
+  created_at                                                DateTime                  @default(now()) @db.Timestamp(6)
+  updated_at                                                DateTime                  @default(now()) @db.Timestamp(6)
   codigo_verificacion                                       codigo_verificacion[]
   comunicado                                                comunicado[]
+  comunicado_destinatario                                   comunicado_destinatario[]
+  departamento_foto                                         departamento_foto[]
   departamento_usuario                                      departamento_usuario[]
   documento                                                 documento[]
   factura_pago_expensa                                      factura_pago_expensa[]
   gasto                                                     gasto[]
-  gasto_gasto_id_usuario_anuloTousuario                     gasto[]                @relation("gasto_id_usuario_anuloTousuario")
+  gasto_gasto_id_usuario_anuloTousuario                     gasto[]                   @relation("gasto_id_usuario_anuloTousuario")
   ingreso                                                   ingreso[]
-  ingreso_ingreso_id_usuario_anuloTousuario                 ingreso[]              @relation("ingreso_id_usuario_anuloTousuario")
+  ingreso_ingreso_id_usuario_anuloTousuario                 ingreso[]                 @relation("ingreso_id_usuario_anuloTousuario")
   movimiento_caja                                           movimiento_caja[]
-  movimiento_caja_movimiento_caja_id_usuario_anuloTousuario movimiento_caja[]      @relation("movimiento_caja_id_usuario_anuloTousuario")
+  movimiento_caja_movimiento_caja_id_usuario_anuloTousuario movimiento_caja[]         @relation("movimiento_caja_id_usuario_anuloTousuario")
   movimiento_fondo                                          movimiento_fondo[]
-  peticion_pago_peticion_pago_id_usuarioTousuario           peticion_pago[]        @relation("peticion_pago_id_usuarioTousuario")
-  peticion_pago_peticion_pago_id_usuario_revisorTousuario   peticion_pago[]        @relation("peticion_pago_id_usuario_revisorTousuario")
+  peticion_pago_peticion_pago_id_usuarioTousuario           peticion_pago[]           @relation("peticion_pago_id_usuarioTousuario")
+  peticion_pago_peticion_pago_id_usuario_revisorTousuario   peticion_pago[]           @relation("peticion_pago_id_usuario_revisorTousuario")
   rol_usuario                                               rol_usuario[]
-  users                                                     users                  @relation(fields: [id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                                                     users                     @relation(fields: [id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@schema("public")
 }
@@ -1166,34 +1170,48 @@ model pago_expensa_extra {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model peticion_pago {
-  id                                                BigInt       @id @default(autoincrement())
-  id_pago_expensa                                   BigInt       @unique(map: "uq_peticion_en_revision", where: raw("((estado)::text = 'en_revision'::text)"))
-  id_usuario                                        String       @db.Uuid
+  id                                                BigInt        @id @default(autoincrement())
+  id_pago_expensa                                   BigInt?       @unique(map: "uq_peticion_en_revision", where: raw("((estado)::text = 'en_revision'::text)"))
+  id_usuario                                        String        @db.Uuid
   foto                                              Bytes
-  foto_mime                                         String       @db.VarChar(100)
+  foto_mime                                         String        @db.VarChar(100)
   foto_peso                                         BigInt
-  estado                                            String       @default("en_revision") @db.VarChar(20)
-  motivo_rechazo                                    String?      @db.VarChar(255)
-  id_usuario_revisor                                String?      @db.Uuid
-  fecha_revision                                    DateTime?    @db.Timestamptz(6)
-  created_at                                        DateTime     @default(now()) @db.Timestamptz(6)
-  pago_expensa                                      pago_expensa @relation(fields: [id_pago_expensa], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  usuario_peticion_pago_id_usuarioTousuario         usuario      @relation("peticion_pago_id_usuarioTousuario", fields: [id_usuario], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  usuario_peticion_pago_id_usuario_revisorTousuario usuario?     @relation("peticion_pago_id_usuario_revisorTousuario", fields: [id_usuario_revisor], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  estado                                            String        @default("en_revision") @db.VarChar(20)
+  motivo_rechazo                                    String?       @db.VarChar(255)
+  id_usuario_revisor                                String?       @db.Uuid
+  fecha_revision                                    DateTime?     @db.Timestamptz(6)
+  created_at                                        DateTime      @default(now()) @db.Timestamptz(6)
+  tipo                                              String        @default("expensa") @db.VarChar(20)
+  id_departamento                                   BigInt?
+  monto                                             Decimal?      @db.Decimal(12, 2)
+  departamento                                      departamento? @relation(fields: [id_departamento], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  pago_expensa                                      pago_expensa? @relation(fields: [id_pago_expensa], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  usuario_peticion_pago_id_usuarioTousuario         usuario       @relation("peticion_pago_id_usuarioTousuario", fields: [id_usuario], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  usuario_peticion_pago_id_usuario_revisorTousuario usuario?      @relation("peticion_pago_id_usuario_revisorTousuario", fields: [id_usuario_revisor], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([estado, created_at], map: "idx_peticion_estado")
   @@schema("public")
 }
 
 model comunicado {
-  id                BigInt   @id @default(autoincrement())
-  titulo            String   @db.VarChar(255)
-  contenido         String
-  tipo              String   @default("Informativo") @db.VarChar(50)
-  fecha_publicacion DateTime @default(now()) @db.Timestamptz(6)
-  id_usuario        String   @db.Uuid
-  estatus           Boolean  @default(true)
-  usuario           usuario  @relation(fields: [id_usuario], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id                      BigInt                    @id @default(autoincrement())
+  titulo                  String                    @db.VarChar(255)
+  contenido               String
+  tipo                    String                    @default("Informativo") @db.VarChar(50)
+  fecha_publicacion       DateTime                  @default(now()) @db.Timestamptz(6)
+  id_usuario              String                    @db.Uuid
+  estatus                 Boolean                   @default(true)
+  asunto                  String?                   @db.VarChar(255)
+  estado                  String                    @default("enviado") @db.VarChar(20)
+  destinatarios_modo      String                    @default("todos") @db.VarChar(20)
+  destinatarios_cargos    String[]                  @default([])
+  fecha_envio             DateTime?                 @db.Timestamptz(6)
+  total_destinatarios     Int                       @default(0)
+  correos_enviados        Int                       @default(0)
+  correos_fallidos        Int                       @default(0)
+  sin_correo              Int                       @default(0)
+  usuario                 usuario                   @relation(fields: [id_usuario], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  comunicado_destinatario comunicado_destinatario[]
 
   @@index([id_usuario])
   @@schema("public")
@@ -1211,6 +1229,36 @@ model codigo_verificacion {
   usuario     usuario   @relation(fields: [id_usuario], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([id_usuario, proposito, created_at(sort: Desc)], map: "idx_codigo_verificacion_usuario")
+  @@schema("public")
+}
+
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model comunicado_destinatario {
+  id_comunicado BigInt
+  id_usuario    String     @db.Uuid
+  comunicado    comunicado @relation(fields: [id_comunicado], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  usuario       usuario    @relation(fields: [id_usuario], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([id_comunicado, id_usuario])
+  @@index([id_usuario], map: "comunicado_destinatario_usuario_idx")
+  @@schema("public")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model departamento_foto {
+  id               BigInt       @id @default(autoincrement())
+  id_departamento  BigInt
+  id_usuario_subio String       @db.Uuid
+  contenido        Bytes
+  mime_type        String       @db.VarChar(100)
+  peso_bytes       BigInt
+  estatus          Boolean      @default(true)
+  fecha_subida     DateTime     @default(now()) @db.Timestamptz(6)
+  departamento     departamento @relation(fields: [id_departamento], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  usuario          usuario      @relation(fields: [id_usuario_subio], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([id_departamento], map: "departamento_foto_departamento_idx", where: raw("estatus"))
   @@schema("public")
 }
 

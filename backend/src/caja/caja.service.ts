@@ -136,7 +136,8 @@ export class CajaService {
   }
 
   async abrirCaja(dto: AbrirCajaDto, idUsuario: string) {
-    const monto = leerMonto(dto.monto, 'monto inicial', true);
+    // Sin saldo inicial: la caja siempre arranca en 0 (dto.monto se ignora)
+    const monto = CERO;
     const fecha = leerFecha(dto.fecha, 'fecha');
     if (fecha > hoyISO()) throw new BadRequestException('La fecha de apertura no puede ser posterior a hoy.');
 
@@ -456,7 +457,6 @@ export class CajaService {
           `Emitido por: ${emisor}   ·   Fecha y hora de emisión: ${emitido}`,
         ],
         totales: [
-          ['Saldo inicial', resumen.saldo_inicial],
           ['Total de entradas', resumen.total_entradas],
           ['Total de salidas', resumen.total_salidas],
           ['Saldo final', resumen.saldo_final],
@@ -496,7 +496,7 @@ export class CajaService {
       { texto: `Fecha de corte: ${fechaCorta(resumen.fecha_corte)}   ·   Período: ${fechaCorta(resumen.desde)} al ${fechaCorta(resumen.fecha_corte)}` },
       { texto: `Emitido por: ${emisor}   ·   Fecha y hora de emisión: ${emitido}` },
       { texto: '' },
-      { texto: `Saldo inicial: ${bs(resumen.saldo_inicial)}   ·   Entradas: ${bs(resumen.total_entradas)}   ·   Salidas: ${bs(resumen.total_salidas)}` },
+      { texto: `Entradas: ${bs(resumen.total_entradas)}   ·   Salidas: ${bs(resumen.total_salidas)}` },
       { texto: `Saldo final: ${bs(resumen.saldo_final)}`, estilo: 'subtitulo' },
       { texto: '' },
       {
