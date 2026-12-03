@@ -1,3 +1,4 @@
+import { ahora } from './reloj.js';
 import { Injectable } from '@nestjs/common';
 import { ExpensasService } from './expensas.service.js';
 import { PeticionesService } from './peticiones.service.js';
@@ -23,7 +24,7 @@ export type Notificacion = {
 const DIAS_RESPUESTAS = 30;
 const MAXIMO = 30;
 
-const iso = (fecha: Date | string | null | undefined) => (fecha ? new Date(fecha).toISOString() : new Date().toISOString());
+const iso = (fecha: Date | string | null | undefined) => (fecha ? new Date(fecha).toISOString() : ahora().toISOString());
 
 @Injectable()
 export class NotificacionesService {
@@ -85,7 +86,7 @@ export class NotificacionesService {
       });
     }
 
-    const desde = Date.now() - DIAS_RESPUESTAS * 24 * 60 * 60 * 1000;
+    const desde = ahora().getTime() - DIAS_RESPUESTAS * 24 * 60 * 60 * 1000;
     for (const p of mias) {
       if (p.estado === 'en_revision' || !p.fecha_revision) continue;
       if (new Date(p.fecha_revision).getTime() < desde) continue;

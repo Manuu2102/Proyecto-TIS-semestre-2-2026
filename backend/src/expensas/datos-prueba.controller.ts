@@ -51,6 +51,30 @@ export class DatosPruebaController {
   }
 
   /**
+   * TEMPORAL, solo para pruebas: borra todos los sueldos y anticipos de los empleados
+   * (pago_personal). No borra a los empleados ni los egresos que generaron esos pagos.
+   * Requiere { "confirmar": "BORRAR" }.
+   */
+  @Delete('sueldos')
+  async borrarSueldos(@Body() body: { confirmar?: string }, @CurrentUser('id') idUsuario: string) {
+    if (!relojSimuladoActivo()) throw new NotFoundException();
+    if (body?.confirmar !== 'BORRAR') {
+      throw new BadRequestException('Envíe { "confirmar": "BORRAR" } para borrar los datos');
+    }
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        await usuarioEnTransaccion(tx, idUsuario);
+        // Los anticipos descontados apuntan a su sueldo (id_sueldo): se sueltan antes de borrar
+        await tx.pago_personal.updateMany({ where: { id_sueldo: { not: null } }, data: { id_sueldo: null } });
+        const pagos = await tx.pago_personal.deleteMany();
+        return { pago_personal: pagos.count };
+      },
+      { maxWait: 15000, timeout: 30000 },
+    );
+  }
+
+  /**
    * TEMPORAL, solo para pruebas: borra todos los ingresos y gastos (egresos) y sus
    * movimientos de caja (con sus anulaciones). Los demás movimientos de caja se mantienen.
    * Requiere { "confirmar": "BORRAR" }.

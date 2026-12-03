@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ahora } from "../../../lib/reloj";
 import Link from "next/link";
 import { api, apiDescargar } from "../../../lib/api";
 import { DashboardLayout } from "../../../components/DashboardLayout";
@@ -144,7 +145,7 @@ function fechaCorta(iso: string) {
 }
 
 function hoyISO() {
-  const fecha = new Date();
+  const fecha = ahora();
   return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(
     2,
     "0"
@@ -333,7 +334,7 @@ async function registrarPagoApi(pago: PagoEntrada) {
   );
 
   const { aMora } = aplicar(pago.expensa, pago.monto);
-  const ahora = new Date();
+  const ahoraMismo = ahora();
 
   const movimiento: Movimiento = {
     id: `P-${factura.id}`,
@@ -349,7 +350,7 @@ async function registrarPagoApi(pago: PagoEntrada) {
   const recibo: Recibo = {
     usuario: pago.usuario,
     fechaEmision: fechaCorta(hoyISO()),
-    horaEmision: ahora.toLocaleTimeString("es-BO", {
+    horaEmision: ahoraMismo.toLocaleTimeString("es-BO", {
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",

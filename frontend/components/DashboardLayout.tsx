@@ -7,6 +7,7 @@ import { BellIcon, BuildingIcon, FileIcon, HomeIcon, LayoutIcon, LockIcon, MenuI
 import { supabase } from "@/lib/supabase";
 import { irAlLoginPorExpiracion, renovarSesion, vencimientoToken } from "@/lib/api";
 import { borrarSesion } from "@/lib/sesion";
+import { sincronizarReloj } from "@/lib/reloj";
 import { Notificaciones } from "./Notificaciones";
 
 type NavigationItem = {
@@ -134,6 +135,17 @@ export function DashboardLayout({ children, active }: { children: React.ReactNod
     return () => clearTimeout(temporizador);
   }, [session, renovaciones]);
 
+  // Hora del sistema (la de Ajustes si está simulada). Si cambió, la pantalla calculó "hoy"
+  // con otra hora: se recarga una vez para usar la correcta.
+  useEffect(() => {
+    if (!session) return;
+    sincronizarReloj()
+      .then((cambio) => {
+        if (cambio) window.location.reload();
+      })
+      .catch(() => {});
+  }, [session]);
+
   useEffect(() => {
     if (!session || pathname === "/dashboard" || pathname === "/login") return;
     if (!allowedPaths.has(pathname)) router.replace("/dashboard");
@@ -223,7 +235,9 @@ export function DashboardLayout({ children, active }: { children: React.ReactNod
             <button className="btn btn-secondary top-logout" onClick={logout}>Cerrar sesión</button>
           </div>
         </header>
-        <main className="content">{children}</main>
+        {/* El contenido se arma solo en el navegador: ahí "hoy" sigue el reloj de Ajustes,
+            y en el servidor no (evita que no coincidan si la hora está simulada) */}
+        <main className="content">{enNavegador ? children : null}</main>
       </div>
     </div>
   );

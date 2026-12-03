@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
 import { DashboardLayout } from "../../../components/DashboardLayout";
-import { CreditCardIcon } from "../../../components/Icons";
 import { PagarDeudaModal } from "../../../components/PagarDeudaModal";
 import {
   ESTADOS,
@@ -72,6 +71,8 @@ export default function MisExpensasPage() {
   const pagoActual = actual ? pagoConjunto(actual, deudas, variosDeptos) : null;
   const totalActual = pagoActual ? pagoActual.lineas.reduce((s, l) => s + l.monto, 0) + pagoActual.mora : 0;
   const extrasActual = pagoActual ? pagoActual.lineas.filter((l) => l.esExtra) : [];
+  // Solo informativo: todo lo que debe (expensas, extras y mora), incluido lo que está en revisión
+  const deudaTotal = deudas.reduce((s, d) => s + d.total, 0);
 
   // Historial: de la más reciente a la más antigua
   const filas: Fila[] = [
@@ -131,13 +132,13 @@ export default function MisExpensasPage() {
             </div>
             <div className="me-actual-total">
               <div style={{ textAlign: "right" }}>
-                <p style={{ ...MUTED, margin: "0 0 4px" }}>Total a pagar</p>
-                <strong className="money" style={{ fontSize: 24 }}>{bs(totalActual)}</strong>
+                <p style={{ ...MUTED, margin: "0 0 4px" }}>Deuda total</p>
+                <strong className="money" style={{ fontSize: 24 }}>{bs(deudaTotal)}</strong>
+                <p style={{ ...MUTED, margin: "4px 0 0" }}>
+                  {deudas.length} {deudas.length === 1 ? "pendiente" : "pendientes"} · esta expensa {bs(totalActual)}
+                </p>
+                <p style={{ ...MUTED, margin: "2px 0 0" }}>Paga cada expensa desde el historial.</p>
               </div>
-              <button className="btn btn-primary" onClick={() => abrirPago(actual)} disabled={actual.estado === "en_revision"}>
-                <CreditCardIcon size={17} />
-                {actual.estado === "en_revision" ? "En revisión" : "Pagar todo"}
-              </button>
             </div>
           </>
         ) : (

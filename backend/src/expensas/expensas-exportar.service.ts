@@ -5,7 +5,7 @@ import { ExportarSaldosDto } from './dto/exportar.dto.js';
 import { generarPdf, filaTabla, ANCHO_TABLA, type LineaPdf } from '../lib/exportar.js';
 import { generarExcel } from '../lib/excel.js';
 import { datosEmision } from '../lib/emision.js';
-import { MESES, TIPO_XLSX, bs, fechaCorta } from '../lib/formato.js';
+import { MESES, TIPO_XLSX, bs, fechaCorta, hoyISO } from '../lib/formato.js';
 
 type Formato = 'pdf' | 'excel';
 type Archivo = { contenido: Buffer; nombre: string; tipo: string };
@@ -155,7 +155,7 @@ export class ExpensasExportarService {
       ['Saldo a favor', suma('aFavor')],
       ['Monto total', sumaPendiente],
     ];
-    const nombre = `saldos-pendientes-${new Date().toISOString().slice(0, 10)}`;
+    const nombre = `saldos-pendientes-${hoyISO()}`;
 
     if (f.formato === 'excel') {
       const contenido = await generarExcel({

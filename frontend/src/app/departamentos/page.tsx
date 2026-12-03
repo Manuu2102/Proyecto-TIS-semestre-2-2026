@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { hoyISO } from "../../../lib/formato";
 
 import { DashboardLayout } from "../../../components/DashboardLayout";
 import { useConfirm } from "../../../components/ConfirmModal";
@@ -127,7 +128,7 @@ const ocuparApi = (idUsuario: string, idDepartamento: number) =>
     body: JSON.stringify({
       id_copropietario: idUsuario,
       id_departamento: idDepartamento,
-      fecha_ocupacion: new Date().toISOString().slice(0, 10),
+      fecha_ocupacion: hoyISO(),
     }),
   });
 

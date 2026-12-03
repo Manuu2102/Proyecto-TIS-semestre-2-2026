@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { ahora } from "../../../lib/reloj";
 import Link from "next/link";
 import { api } from "../../../lib/api";
 import { obtenerCaja, listarMovCaja } from "../../../lib/caja";
@@ -139,7 +140,7 @@ function saldoCaja(caja: Caja, movs: MovCaja[]) {
 // =====================================================================
 
 async function cargarFinanzas(): Promise<Datos> {
-  const hoy = new Date();
+  const hoy = ahora();
   const anio = hoy.getFullYear();
   const mes = hoy.getMonth();
   const periodo = `${anio}-${String(mes + 1).padStart(2, "0")}`;

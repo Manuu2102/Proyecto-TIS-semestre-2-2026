@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { ahora } from "../../../lib/reloj";
 import { DashboardLayout } from "../../../components/DashboardLayout";
 import { useConfirm } from "../../../components/ConfirmModal";
 
@@ -248,7 +249,7 @@ export default function CopropietariosPage() {
       problemas.push("La fecha de nacimiento es obligatoria.");
     } else {
       const fecha = new Date(form.fecha_de_nacimiento);
-      const hoy = new Date();
+      const hoy = ahora();
       const edad = hoy.getFullYear() - fecha.getFullYear();
       if (edad < 0 || edad > 120) {
         problemas.push("La fecha de nacimiento no es válida.");

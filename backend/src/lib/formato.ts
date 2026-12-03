@@ -1,4 +1,5 @@
 import { Prisma } from '../generated/prisma/client.js';
+import { ahora } from '../expensas/reloj.js';
 
 /**
  * Utilidades de formato para finanzas (caja, reportes). Las fechas "del día" se
@@ -30,8 +31,8 @@ export const isoDia = (fecha: Date) => fecha.toISOString().slice(0, 10);
 /** "2026-10-09" → Date a medianoche UTC, como guarda Prisma las columnas @db.Date */
 export const aFecha = (iso: string) => new Date(`${iso}T00:00:00Z`);
 
-/** Hoy en Bolivia: "2026-10-09" */
-export const hoyISO = () => new Intl.DateTimeFormat('en-CA', { timeZone: ZONA }).format(new Date());
+/** Hoy en Bolivia: "2026-10-09". Sigue el reloj del sistema (el de Ajustes, si está simulado). */
+export const hoyISO = () => new Intl.DateTimeFormat('en-CA', { timeZone: ZONA }).format(ahora());
 
 /** Hora actual en Bolivia: "14:05:09" */
 export const horaActual = () =>
@@ -41,7 +42,7 @@ export const horaActual = () =>
     minute: '2-digit',
     second: '2-digit',
     hour12: false,
-  }).format(new Date());
+  }).format(ahora());
 
 /** Hora actual para una columna @db.Time (Prisma la guarda como 1970-01-01T…Z) */
 export const horaParaTime = () => new Date(`1970-01-01T${horaActual()}Z`);

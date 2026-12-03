@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ahora } from "../../../lib/reloj";
 import { DashboardLayout } from "../../../components/DashboardLayout";
 import { Modal } from "../../../components/Modal";
 import { useConfirm } from "../../../components/ConfirmModal";
@@ -297,7 +298,7 @@ export default function ExpensasPage() {
     cargarDepartamentosApi().then(setDepartamentos).catch(avisar("los departamentos"));
   }, []);
 
-  const hoy = new Date();
+  const hoy = ahora();
   const anioActual = hoy.getFullYear();
   const mesActual = hoy.getMonth() + 1;
 

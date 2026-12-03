@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { hoyISO } from "../../../lib/formato";
 import { DashboardLayout } from "../../../components/DashboardLayout";
 import { UsersIcon, BuildingIcon, TrashIcon } from "../../../components/Icons";
 import { useConfirm } from "../../../components/ConfirmModal";
@@ -247,7 +248,7 @@ export default function Asociaciones() {
           body: JSON.stringify({
             id_copropietario: draftOwnerId,
             id_departamento: Number(deptSeleccionado),
-            fecha_ocupacion: new Date().toISOString().slice(0, 10),
+            fecha_ocupacion: hoyISO(),
           }),
         });
       }
