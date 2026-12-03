@@ -50,8 +50,10 @@ export class NotificacionesService {
     return pendientes.map((p) => ({
       id: `comprobante-${p.id}`,
       tipo: 'comprobante' as const,
-      titulo: 'Nuevo comprobante de pago',
-      detalle: `${p.copropietario.nombre} · Dpto. ${p.departamento ?? '—'} · ${nombrePeriodo(p.deuda.periodo)} · ${bs(p.deuda.total)}`,
+      titulo: p.deuda ? 'Nueva petición de pago de expensa' : 'Nueva petición de pago anticipado',
+      detalle: `${p.copropietario.nombre} · Dpto. ${p.departamento ?? '—'} · ${
+        p.deuda ? `${nombrePeriodo(p.deuda.periodo)} · ` : ''
+      }${bs(p.total)}`,
       fecha: iso(p.enviada),
       href: '/peticiones-pago',
     }));
@@ -59,10 +61,12 @@ export class NotificacionesService {
 
   /** Copropietario e inquilino: deudas de sus departamentos y respuestas a sus comprobantes. */
   private async paraResidente(idUsuario: string): Promise<Notificacion[]> {
-    const [deudas, mias] = await Promise.all([
+    const [deudas, deExpensas, deAnticipos] = await Promise.all([
       this.expensas.deudasDeUsuario(idUsuario),
       this.peticiones.listarMias(idUsuario),
+      this.peticiones.listarMisAnticipos(idUsuario),
     ]);
+    const mias = [...deExpensas, ...deAnticipos];
     const lista: Notificacion[] = [];
 
     // Las que están en revisión no se avisan: el usuario ya envió el comprobante
@@ -89,12 +93,14 @@ export class NotificacionesService {
       lista.push({
         id: `${aprobada ? 'aprobado' : 'rechazado'}-${p.id}`,
         tipo: aprobada ? 'aprobado' : 'rechazado',
-        titulo: aprobada ? 'Tu pago fue aprobado' : 'Tu comprobante fue rechazado',
+        titulo: p.deuda
+          ? aprobada ? 'Tu pago fue aprobado' : 'Tu comprobante fue rechazado'
+          : aprobada ? 'Tu pago anticipado fue aprobado' : 'Tu pago anticipado fue rechazado',
         detalle: aprobada
-          ? `Dpto. ${p.departamento ?? '—'} · ${nombrePeriodo(p.deuda.periodo)} · ${bs(p.deuda.total)}`
-          : `${nombrePeriodo(p.deuda.periodo)} · Motivo: ${p.motivo_rechazo ?? 'sin motivo'}`,
+          ? `Dpto. ${p.departamento ?? '—'} · ${p.deuda ? `${nombrePeriodo(p.deuda.periodo)} · ` : ''}${bs(p.total)}`
+          : `${p.deuda ? nombrePeriodo(p.deuda.periodo) : 'Pago anticipado'} · Motivo: ${p.motivo_rechazo ?? 'sin motivo'}`,
         fecha: iso(p.fecha_revision),
-        href: '/mis-expensas',
+        href: p.deuda ? '/mis-expensas' : '/mis-anticipos',
       });
     }
 

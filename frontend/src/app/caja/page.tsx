@@ -19,7 +19,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { DashboardLayout } from "../../../components/DashboardLayout";
 import { Modal } from "../../../components/Modal";
-import { BuildingIcon, CheckIcon, FileIcon, PlusIcon, WalletIcon } from "../../../components/Icons";
+import { CheckIcon, FileIcon, PlusIcon, WalletIcon } from "../../../components/Icons";
 import {
   cargarTodo,
   abrirCaja as abrirCajaEnServidor,
@@ -84,11 +84,6 @@ function hoyISO() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-function diaAnterior(iso: string) {
-  const [a, m, d] = iso.split("-").map(Number);
-  const x = new Date(a, m - 1, d - 1);
-  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
-}
 function readRol(): string {
   if (typeof window === "undefined") return "";
   return (sessionStorage.getItem("rolUsuario") || "").toUpperCase();
@@ -129,17 +124,6 @@ const MENSAJES = {
 // 6. VALIDACIONES
 // =====================================================================
 
-function validarMonto(texto: string, campo: string, permitirCero = false): { valor: number | null; error: string } {
-  const t = texto.trim().replace(",", ".");
-  if (t === "") return { valor: null, error: MENSAJES.campoObligatorio(campo) };
-  if (!/^-?\d+(\.\d+)?$/.test(t)) return { valor: null, error: MENSAJES.montoNoNumerico };
-  const n = Number(t);
-  if (permitirCero ? n < 0 : n <= 0) {
-    return { valor: null, error: permitirCero ? MENSAJES.montoNegativo : MENSAJES.montoMayorCero };
-  }
-  if ((t.split(".")[1]?.length ?? 0) > 2) return { valor: null, error: MENSAJES.montoDecimales };
-  return { valor: n, error: "" };
-}
 function validarMotivo(valor: string) {
   const largo = valor.trim().length;
   if (largo === 0) return MENSAJES.motivoObligatorio;
@@ -511,12 +495,6 @@ function PestanaSaldo({ esAdmin, caja, cajaMovs, irAMovimientos }: {
 
           <div className="metric-grid">
             <div className="metric-card">
-              <div className="metric-icon"><BuildingIcon size={20} /></div>
-              <span>Saldo inicial</span>
-              <strong>{bs(datos.inicial)}</strong>
-              <small>{desde ? `Al ${fechaCorta(diaAnterior(desde))}` : `Apertura del ${fechaCorta(caja.fecha)}`}</small>
-            </div>
-            <div className="metric-card">
               <div className="metric-icon soft"><PlusIcon size={20} /></div>
               <span>Total de entradas</span>
               <strong>{bs(datos.entradas)}</strong>
@@ -638,9 +616,7 @@ function PestanaMovCaja({ esAdmin, caja, setCaja, cajaMovs, setCajaMovs }: {
   const [pagina, setPagina] = useState(1);
 
   // Apertura de caja
-  const [aMonto, setAMonto] = useState("");
   const [aFecha, setAFecha] = useState(hoyISO());
-  const [aIntentado, setAIntentado] = useState(false);
   const [aGuardando, setAGuardando] = useState(false);
   const [aServidor, setAServidor] = useState("");
 
@@ -652,20 +628,19 @@ function PestanaMovCaja({ esAdmin, caja, setCaja, cajaMovs, setCajaMovs }: {
   const [errorAnulacion, setErrorAnulacion] = useState("");
 
   // ---------- Apertura ----------
-  const montoApertura = validarMonto(aMonto, "monto inicial", true);
   const errorFechaApertura =
     aFecha === "" ? MENSAJES.campoObligatorio("fecha") : aFecha > hoyISO() ? "La fecha de apertura no puede ser futura." : "";
 
   async function abrirCaja() {
     if (aGuardando) return;
-    setAIntentado(true);
-    if (montoApertura.valor === null || errorFechaApertura) return;
+    if (errorFechaApertura) return;
     setAGuardando(true);
     setAServidor("");
     try {
-      const nueva = await abrirCajaApi(montoApertura.valor, aFecha, caja);
+      // Sin saldo inicial: la caja arranca siempre en 0
+      const nueva = await abrirCajaApi(0, aFecha, caja);
       setCaja(nueva);
-      setAviso({ tipo: "ok", texto: `Caja abierta el ${fechaCorta(nueva.fecha)} con un saldo inicial de ${bs(nueva.monto)}.` });
+      setAviso({ tipo: "ok", texto: `Caja abierta el ${fechaCorta(nueva.fecha)}.` });
     } catch (e) {
       setAServidor(e instanceof Error ? e.message : "No se pudo abrir la caja. Intenta nuevamente.");
     } finally {
@@ -748,11 +723,6 @@ function PestanaMovCaja({ esAdmin, caja, setCaja, cajaMovs, setCajaMovs }: {
             </div>
             <div className="modal-form" style={{ paddingTop: 8 }}>
               <div className="form-grid">
-                <label className="field">
-                  <span>Monto inicial (Bs.) <b>*</b></span>
-                  <input value={aMonto} inputMode="decimal" onChange={(e) => setAMonto(e.target.value)} placeholder="Ej. 2000,00 (puede ser 0)" />
-                  {(aIntentado || aMonto !== "") && montoApertura.error && <small style={ERR}>{montoApertura.error}</small>}
-                </label>
                 <label className="field">
                   <span>Fecha de apertura <b>*</b></span>
                   <input type="date" max={hoyISO()} value={aFecha} onChange={(e) => setAFecha(e.target.value)} />

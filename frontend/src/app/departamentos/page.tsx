@@ -69,26 +69,75 @@ type DepartamentoEntrada = {
 // BACKEND: POST /departamentos y PATCH /departamentos/{id}
 // El código (A, B o C) lo pone el backend según el tipo.
 const guardarDepartamentoApi = (datos: DepartamentoEntrada, id?: number) =>
-  api(id ? `/departamentos/${id}` : "/departamentos", {
+  api<{ departamento: { id: string } }>(id ? `/departamentos/${id}` : "/departamentos", {
     method: id ? "PATCH" : "POST",
     body: JSON.stringify(datos),
   });
 
+// Ocupantes reales: propietario (copropietario) e inquilinos de cada departamento.
+// Se cambian con las mismas ocupaciones que usa Asociaciones.
+type PersonaApi = {
+  id: string;
+  nombres: string;
+  apellido_paterno?: string;
+  apellido_materno?: string | null;
+  estatus?: boolean;
+};
+type CopropietarioApi = PersonaApi & { departamentos?: { id: string }[] };
+type InquilinoApi = PersonaApi & { id_departamento?: string | null; ocupacion_activa?: boolean };
+
+type Persona = { id: string; nombre: string };
+type Ocupantes = {
+  copropietarios: Persona[]; // para elegir propietario
+  propietarioDe: Record<string, Persona>; // id departamento → propietario actual
+  inquilinosDe: Record<string, Persona[]>; // id departamento → inquilinos actuales
+};
+
+const nombreCompleto = (p: PersonaApi) =>
+  [p.nombres, p.apellido_paterno, p.apellido_materno].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+
+// BACKEND: GET /copropietarios y GET /inquilinos
+async function cargarOcupantesApi(): Promise<Ocupantes> {
+  const [{ copropietarios }, { inquilinos }] = await Promise.all([
+    api<{ copropietarios: CopropietarioApi[] }>("/copropietarios"),
+    api<{ inquilinos: InquilinoApi[] }>("/inquilinos"),
+  ]);
+  const propietarioDe: Record<string, Persona> = {};
+  for (const c of copropietarios) {
+    for (const d of c.departamentos ?? []) propietarioDe[d.id] = { id: c.id, nombre: nombreCompleto(c) };
+  }
+  const inquilinosDe: Record<string, Persona[]> = {};
+  for (const i of inquilinos) {
+    if (!i.estatus || !i.ocupacion_activa || !i.id_departamento) continue;
+    (inquilinosDe[i.id_departamento] ??= []).push({ id: i.id, nombre: nombreCompleto(i) });
+  }
+  return {
+    copropietarios: copropietarios
+      .filter((c) => c.estatus !== false)
+      .map((c) => ({ id: c.id, nombre: nombreCompleto(c) })),
+    propietarioDe,
+    inquilinosDe,
+  };
+}
+
+// BACKEND: POST /ocupaciones (asocia a un usuario con el departamento desde hoy)
+const ocuparApi = (idUsuario: string, idDepartamento: number) =>
+  api("/ocupaciones", {
+    method: "POST",
+    body: JSON.stringify({
+      id_copropietario: idUsuario,
+      id_departamento: idDepartamento,
+      fecha_ocupacion: new Date().toISOString().slice(0, 10),
+    }),
+  });
+
+// BACKEND: PATCH /ocupaciones/cerrar/{usuario}/{departamento} (el historial se conserva)
+const cerrarOcupacionApi = (idUsuario: string, idDepartamento: number) =>
+  api(`/ocupaciones/cerrar/${idUsuario}/${idDepartamento}`, { method: "PATCH" });
+
 // BACKEND: DELETE /departamentos/{id}
 const eliminarDepartamentoApi = (id: number) =>
   api(`/departamentos/${id}`, { method: "DELETE" });
-
-const personasRegistradas: string[] = [
-  "María Fernanda Rojas",
-  "Carlos Andrés Pérez",
-  "Sofía Valentina Cruz",
-  "Melody Gutiérrez",
-  "Rodrigo Quispe",
-  "Alejandra Guzmán",
-  "Ana Lucía Vargas",
-  "Diego Mauricio Salazar",
-  "Valeria Núñez",
-];
 
 export default function DepartamentosPage() {
   const [confirmar, modalConfirmar] = useConfirm();
@@ -97,13 +146,20 @@ export default function DepartamentosPage() {
 
   // Tipos A, B, C de la base (para el formulario de unidades)
   const [tiposApi, setTiposApi] = useState<TipoApi[]>([]);
+  const [ocupantes, setOcupantes] = useState<Ocupantes>({
+    copropietarios: [],
+    propietarioDe: {},
+    inquilinosDe: {},
+  });
+  const [guardando, setGuardando] = useState(false);
 
   const recargarDepartamentos = () =>
-    cargarDepartamentosApi()
-      .then(setDepartamentos)
-      .catch((e) =>
-        alert(e instanceof Error ? e.message : "No se pudieron cargar los departamentos.")
-      );
+    Promise.all([
+      cargarDepartamentosApi().then(setDepartamentos),
+      cargarOcupantesApi().then(setOcupantes),
+    ]).catch((e) =>
+      alert(e instanceof Error ? e.message : "No se pudieron cargar los departamentos.")
+    );
 
   useEffect(() => {
     cargarDepartamentosApi()
@@ -115,6 +171,11 @@ export default function DepartamentosPage() {
       .then(setTiposApi)
       .catch((e) =>
         alert(e instanceof Error ? e.message : "No se pudieron cargar los tipos.")
+      );
+    cargarOcupantesApi()
+      .then(setOcupantes)
+      .catch((e) =>
+        alert(e instanceof Error ? e.message : "No se pudieron cargar los propietarios.")
       );
   }, []);
 
@@ -131,7 +192,7 @@ export default function DepartamentosPage() {
     piso: "",
     tipo: "", // "A", "B" o "C"
     estado: "Disponible" as EstadoDepartamento,
-    ocupante: "",
+    ocupante: "", // id del copropietario (propietario)
     ocupanteRespaldo: "",
     superficie: "",
   });
@@ -187,8 +248,8 @@ export default function DepartamentosPage() {
   const editarDepartamento = (d: Departamento) => {
     setEditandoDepartamento(d);
 
-    const ocupanteReal =
-      d.estado === "Disponible" ? "" : d.ocupante;
+    // Propietario real del departamento (el que muestra Asociaciones)
+    const ocupanteReal = ocupantes.propietarioDe[String(d.id)]?.id ?? "";
 
     setFormDepartamento({
       numero: d.numero.toString(),
@@ -214,13 +275,14 @@ export default function DepartamentosPage() {
       return;
     }
 
-    if (
-      formDepartamento.estado === "Ocupado" &&
-      !formDepartamento.ocupante
-    ) {
-      alert(
-        "Selecciona quién ocupa la unidad, o marca la unidad como Disponible."
-      );
+    const idActual = editandoDepartamento ? String(editandoDepartamento.id) : "";
+    const propietarioActual = idActual ? ocupantes.propietarioDe[idActual] : undefined;
+    const inquilinosActuales = idActual ? ocupantes.inquilinosDe[idActual] ?? [] : [];
+    const ocupado = formDepartamento.estado === "Ocupado";
+
+    // Ocupado sin nadie viviendo: hay que elegir el propietario
+    if (ocupado && !formDepartamento.ocupante && inquilinosActuales.length === 0) {
+      alert("Selecciona el propietario de la unidad, o marca la unidad como Disponible.");
       return;
     }
 
@@ -230,9 +292,43 @@ export default function DepartamentosPage() {
       return;
     }
 
+    // Qué cambia en los ocupantes
+    const nuevoPropietario = ocupado ? formDepartamento.ocupante : "";
+    const cambiaPropietario = nuevoPropietario !== (propietarioActual?.id ?? "");
+    const liberaInquilinos = !ocupado && inquilinosActuales.length > 0;
+
+    const avisos: string[] = [];
+    if (cambiaPropietario && propietarioActual) {
+      avisos.push(`${propietarioActual.nombre} dejará de ser el propietario.`);
+    }
+    if (liberaInquilinos) {
+      avisos.push(
+        `${inquilinosActuales.map((i) => i.nombre).join(", ")} dejará${inquilinosActuales.length > 1 ? "n" : ""} de vivir aquí (inquilino).`
+      );
+    }
+    if (avisos.length > 0) {
+      const ok = await confirmar({
+        title: "Cambiar ocupantes",
+        message: `¿Guardar los cambios en el departamento ${editandoDepartamento?.codigo ?? ""}?`,
+        warning: (
+          <>
+            {avisos.map((a) => (
+              <div key={a}>• {a}</div>
+            ))}
+            <div style={{ marginTop: 6 }}>Se cerrarán sus ocupaciones (el historial se conserva).</div>
+          </>
+        ),
+        confirmText: "Sí, guardar",
+        tone: "primary",
+      });
+      if (!ok) return;
+    }
+
+    setGuardando(true);
+    let paso = "los datos del departamento";
     try {
       // El duplicado (A-101) lo valida el backend
-      await guardarDepartamentoApi(
+      const { departamento } = await guardarDepartamentoApi(
         {
           numero: Number(formDepartamento.numero),
           piso: Number(formDepartamento.piso),
@@ -241,9 +337,27 @@ export default function DepartamentosPage() {
         },
         editandoDepartamento?.id
       );
+      const idDepto = Number(editandoDepartamento?.id ?? departamento.id);
+
+      // Propietario: se cierra el anterior y se asocia el nuevo
+      paso = "el propietario";
+      if (cambiaPropietario) {
+        if (propietarioActual) await cerrarOcupacionApi(propietarioActual.id, idDepto);
+        if (nuevoPropietario) await ocuparApi(nuevoPropietario, idDepto);
+      }
+      // Disponible: también dejan la unidad los inquilinos
+      paso = "los inquilinos";
+      if (liberaInquilinos) {
+        for (const i of inquilinosActuales) await cerrarOcupacionApi(i.id, idDepto);
+      }
     } catch (e) {
-      alert(e instanceof Error ? e.message : "No se pudo guardar el departamento.");
+      await recargarDepartamentos();
+      alert(
+        `No se pudo guardar ${paso}: ${e instanceof Error ? e.message : "error de conexión"}`
+      );
       return;
+    } finally {
+      setGuardando(false);
     }
 
     await recargarDepartamentos();
@@ -611,7 +725,7 @@ export default function DepartamentosPage() {
                     />
 
                     <ElegantSelect
-                      label="Propietario / ocupante"
+                      label="Propietario"
                       required={
                         formDepartamento.estado ===
                         "Ocupado"
@@ -624,10 +738,10 @@ export default function DepartamentosPage() {
                         formDepartamento.estado ===
                         "Disponible"
                           ? "No aplica: unidad disponible"
-                          : "Seleccionar persona registrada"
+                          : "Seleccionar copropietario"
                       }
                       value={formDepartamento.ocupante}
-                      options={personasRegistradas}
+                      options={ocupantes.copropietarios.map((c) => ({ value: c.id, label: c.nombre }))}
                       onChange={(value) =>
                         setFormDepartamento({
                           ...formDepartamento,
@@ -691,9 +805,12 @@ export default function DepartamentosPage() {
 
                   <button
                     onClick={guardarDepartamento}
-                    className="h-9 rounded-lg bg-[#c83232] px-6 text-[10px] font-semibold text-white shadow-[0_4px_10px_rgba(200,50,50,0.2)] transition hover:bg-[#b72b2b]"
+                    disabled={guardando}
+                    className="h-9 rounded-lg bg-[#c83232] px-6 disabled:opacity-60 text-[10px] font-semibold text-white shadow-[0_4px_10px_rgba(200,50,50,0.2)] transition hover:bg-[#b72b2b]"
                   >
-                    {editandoDepartamento
+                    {guardando
+                      ? "Guardando…"
+                      : editandoDepartamento
                       ? "Guardar cambios"
                       : "Registrar departamento"}
                   </button>
@@ -847,7 +964,7 @@ function ElegantSelect({
   label: string;
   value: string;
   placeholder?: string;
-  options: string[];
+  options: (string | { value: string; label: string })[];
   onChange: (value: string) => void;
   required?: boolean;
   disabled?: boolean;
@@ -881,14 +998,15 @@ function ElegantSelect({
             </option>
           )}
 
-          {options.map((option) => (
-            <option
-              key={option}
-              value={option}
-            >
-              {option}
-            </option>
-          ))}
+          {options.map((option) => {
+            const { value: valor, label: texto } =
+              typeof option === "string" ? { value: option, label: option } : option;
+            return (
+              <option key={valor} value={valor}>
+                {texto}
+              </option>
+            );
+          })}
         </select>
 
         <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#8f867f]">

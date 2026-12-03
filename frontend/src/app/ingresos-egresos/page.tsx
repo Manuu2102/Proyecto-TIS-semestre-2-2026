@@ -51,6 +51,17 @@ type RespuestaAPI = { message?: string | string[] };
 const MAX_TEXTO = 255;
 const MONTO_REGEX = /^\d+(\.\d{1,2})?$/;
 
+// "2026-11" → "Noviembre 2026"
+const nombreMes = (mes: string) => {
+  const [anio, m] = mes.split("-").map(Number);
+  const texto = new Date(Date.UTC(anio, m - 1, 1)).toLocaleDateString("es-BO", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+};
+
 const formatearFecha = (fecha: string) => {
   try {
     return new Date(fecha).toISOString().slice(0, 10);
@@ -80,7 +91,7 @@ export default function IngresosEgresosPage() {
   const [errorCarga, setErrorCarga] = useState("");
 
   const [filtroTipo, setFiltroTipo] = useState<"Todos" | Tipo>("Todos");
-  const [busqueda, setBusqueda] = useState("");
+  const [mes, setMes] = useState(""); // "AAAA-MM"; vacío = todos los meses
 
   const [modalOpen, setModalOpen] = useState(false);
   const [tipo, setTipo] = useState<Tipo>("Ingreso");
@@ -153,20 +164,30 @@ export default function IngresosEgresosPage() {
     return [...movIng, ...movGas].sort((a, b) => b.fecha.localeCompare(a.fecha));
   }, [ingresos, gastos]);
 
-  const filtrados = useMemo(() => {
-    return movimientos.filter(
-      (m) =>
-        (filtroTipo === "Todos" || m.tipo === filtroTipo) &&
-        `${m.proveedor} ${m.descripcion}`.toLowerCase().includes(busqueda.toLowerCase())
-    );
-  }, [movimientos, filtroTipo, busqueda]);
+  // Meses con movimientos, del más reciente al más antiguo
+  const meses = useMemo(
+    () => [...new Set(movimientos.map((m) => m.fecha.slice(0, 7)))].sort().reverse(),
+    [movimientos]
+  );
 
-  const totalIngresos = ingresos
-    .filter((i) => !i.anulado)
-    .reduce((s, i) => s + Number(i.monto), 0);
-  const totalGastos = gastos
-    .filter((g) => !g.anulado)
-    .reduce((s, g) => s + Number(g.monto), 0);
+  // Movimientos del mes elegido: de aquí salen la tabla y los totales
+  const delMes = useMemo(
+    () => (mes ? movimientos.filter((m) => m.fecha.startsWith(mes)) : movimientos),
+    [movimientos, mes]
+  );
+
+  const filtrados = useMemo(
+    () => delMes.filter((m) => filtroTipo === "Todos" || m.tipo === filtroTipo),
+    [delMes, filtroTipo]
+  );
+
+  // Los anulados no suman
+  const totalIngresos = delMes
+    .filter((m) => m.tipo === "Ingreso" && !m.anulado)
+    .reduce((s, m) => s + m.monto, 0);
+  const totalGastos = delMes
+    .filter((m) => m.tipo === "Gasto" && !m.anulado)
+    .reduce((s, m) => s + m.monto, 0);
 
   function abrirModal(t: Tipo) {
     setTipo(t);
@@ -315,15 +336,15 @@ export default function IngresosEgresosPage() {
       <div className="metric-row">
         <div className="metric-card">
           <div className="metric-icon soft"><WalletIcon size={20} /></div>
-          <div><span>Total ingresos extraordinarios</span><strong>Bs. {totalIngresos.toFixed(2)}</strong></div>
+          <div><span>Total ingresos{mes ? ` · ${nombreMes(mes)}` : ""}</span><strong>Bs. {totalIngresos.toFixed(2)}</strong></div>
         </div>
         <div className="metric-card">
           <div className="metric-icon attention"><WalletIcon size={20} /></div>
-          <div><span>Total gastos</span><strong>Bs. {totalGastos.toFixed(2)}</strong></div>
+          <div><span>Total gastos{mes ? ` · ${nombreMes(mes)}` : ""}</span><strong>Bs. {totalGastos.toFixed(2)}</strong></div>
         </div>
         <div className="metric-card">
           <div className="metric-icon"><CheckIcon size={20} /></div>
-          <div><span>Movimientos registrados</span><strong>{movimientos.length}</strong></div>
+          <div><span>Movimientos{mes ? ` · ${nombreMes(mes)}` : " registrados"}</span><strong>{delMes.length}</strong></div>
         </div>
       </div>
 
@@ -339,11 +360,12 @@ export default function IngresosEgresosPage() {
               <option value="Ingreso">Ingresos</option>
               <option value="Gasto">Gastos</option>
             </select>
-            <input
-              placeholder="Buscar por proveedor o descripción…"
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-            />
+            <select value={mes} onChange={(e) => setMes(e.target.value)} aria-label="Mes">
+              <option value="">Todos los meses</option>
+              {meses.map((m) => (
+                <option key={m} value={m}>{nombreMes(m)}</option>
+              ))}
+            </select>
           </div>
         </div>
 

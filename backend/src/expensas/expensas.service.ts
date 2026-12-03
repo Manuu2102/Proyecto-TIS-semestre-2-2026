@@ -982,31 +982,80 @@ export class ExpensasService {
     await this.prisma.$transaction(
       async (tx) => {
         await usuarioEnTransaccion(tx, idUsuario);
-        await tx.movimiento_fondo.create({
-          data: {
-            id_departamento: departamento.id,
-            tipo: 'deposito',
-            monto: dto.monto.toFixed(2),
-            fecha: dto.fecha ? new Date(dto.fecha) : hoyLaPaz(),
-            metodo: dto.metodo,
-            referencia: dto.referencia,
-            id_usuario: idUsuario,
-          },
-        });
-        // El dinero entra a caja al depositarse; al consumirse en deudas ya no se vuelve a sumar
-        await this.registrarCobroEnCaja(tx, {
-          monto: new Prisma.Decimal(dto.monto.toFixed(2)),
-          metodo: dto.metodo,
+        await this.depositarFondosEnTx(tx, {
           idDepartamento: departamento.id,
-          detalle: 'Anticipo / saldo a favor para expensas',
+          monto: new Prisma.Decimal(dto.monto.toFixed(2)),
+          // La fecha no se elige (siempre hoy) y el anticipo del admin no lleva referencia
+          fecha: hoyLaPaz(),
+          metodo: dto.metodo,
           idUsuario,
         });
-        await this.consumirFondos(tx, [departamento.id]);
       },
       { timeout: 30000 },
     );
 
     return this.obtenerSaldo(dto.id_departamento);
+  }
+
+  /**
+   * Deposita fondos (saldo a favor) dentro de una transacción ya abierta: lo usan el
+   * anticipo que registra el admin y la petición de pago anticipado por QR al aprobarse.
+   * El dinero entra a caja como ingreso y paga al instante las deudas sin pagar.
+   */
+  async depositarFondosEnTx(
+    tx: Prisma.TransactionClient,
+    d: {
+      idDepartamento: bigint;
+      monto: Prisma.Decimal;
+      fecha: Date;
+      metodo?: string | null;
+      referencia?: string | null;
+      idUsuario: string;
+      detalle?: string;
+    },
+  ) {
+    await tx.movimiento_fondo.create({
+      data: {
+        id_departamento: d.idDepartamento,
+        tipo: 'deposito',
+        monto: d.monto,
+        fecha: d.fecha,
+        metodo: d.metodo,
+        referencia: d.referencia,
+        id_usuario: d.idUsuario,
+      },
+    });
+    // El dinero entra a caja al depositarse; al consumirse en deudas ya no se vuelve a sumar
+    await this.registrarCobroEnCaja(tx, {
+      monto: d.monto,
+      metodo: d.metodo,
+      idDepartamento: d.idDepartamento,
+      detalle: d.detalle ?? 'Anticipo / saldo a favor para expensas',
+      idUsuario: d.idUsuario,
+    });
+    await this.consumirFondos(tx, [d.idDepartamento]);
+  }
+
+  /**
+   * Historial de pagos anticipados de los departamentos del usuario: los depósitos de
+   * fondos (los registró el admin o salieron de una petición QR aprobada).
+   */
+  async depositosDeUsuario(idUsuario: string) {
+    const numeros = await this.departamentosDeUsuario(idUsuario);
+    if (numeros.size === 0) return [];
+    const depositos = await this.prisma.movimiento_fondo.findMany({
+      where: { id_departamento: { in: [...numeros.keys()] }, tipo: 'deposito' },
+      orderBy: [{ fecha: 'desc' }, { id: 'desc' }],
+      select: { id: true, id_departamento: true, monto: true, fecha: true, metodo: true, referencia: true },
+    });
+    return depositos.map((m) => ({
+      id: m.id.toString(),
+      departamento: numeros.get(m.id_departamento) ?? null,
+      monto: m.monto.toNumber(),
+      fecha: m.fecha.toISOString().slice(0, 10),
+      metodo: m.metodo,
+      referencia: m.referencia,
+    }));
   }
 
   async obtenerSaldo(idDepartamento: number) {

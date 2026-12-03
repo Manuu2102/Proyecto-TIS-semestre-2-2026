@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DashboardLayout } from "../../../components/DashboardLayout";
 import { PlusIcon, BuildingIcon, EditIcon, TrashIcon } from "../../../components/Icons";
 import { Modal } from "../../../components/Modal";
@@ -78,6 +78,12 @@ async function pedir(url: string, init?: RequestInit) {
 
 export default function Espacios() {
   const [items, setItems] = useState<Espacio[]>([]);
+  // Clasificador del inventario: todos, solo parqueos o solo bauleras
+  const [filtroTipo, setFiltroTipo] = useState<"Todos" | Tipo>("Todos");
+  const visibles = useMemo(
+    () => (filtroTipo === "Todos" ? items : items.filter((x) => x.tipo === filtroTipo)),
+    [items, filtroTipo]
+  );
   const [departamentos, setDepartamentos] = useState<DepartamentoOpcion[]>([]);
 
   const [open, setOpen] = useState(false);
@@ -324,14 +330,14 @@ export default function Espacios() {
       {/* MÉTRICAS */}
       <div className="metric-row">
         <Metric
-          t="Espacios"
-          n={items.length}
+          t={filtroTipo === "Todos" ? "Espacios" : filtroTipo === "Parqueo" ? "Parqueos" : "Bauleras"}
+          n={visibles.length}
         />
 
         <Metric
           t="Asignados"
           n={
-            items.filter(
+            visibles.filter(
               (x) => x.estado === "Asignado"
             ).length
           }
@@ -340,7 +346,7 @@ export default function Espacios() {
         <Metric
           t="Disponibles"
           n={
-            items.filter(
+            visibles.filter(
               (x) => x.estado === "Disponible"
             ).length
           }
@@ -360,6 +366,16 @@ export default function Espacios() {
               a un departamento.
             </p>
           </div>
+
+          <select
+            value={filtroTipo}
+            onChange={(e) => setFiltroTipo(e.target.value as "Todos" | Tipo)}
+            aria-label="Filtrar por tipo"
+          >
+            <option value="Todos">Todos</option>
+            <option value="Parqueo">Parqueos</option>
+            <option value="Baulera">Bauleras</option>
+          </select>
         </div>
 
         <div className="table-wrap">
@@ -375,7 +391,7 @@ export default function Espacios() {
             </thead>
 
             <tbody>
-              {items.map((x) => (
+              {visibles.map((x) => (
                 <tr key={`${x.tipo}-${x.id}`}>
                   <td>
                     <strong>{x.identificador}</strong>
@@ -419,10 +435,14 @@ export default function Espacios() {
                 </tr>
               ))}
 
-              {items.length === 0 && (
+              {visibles.length === 0 && (
                 <tr>
                   <td colSpan={5} style={{ textAlign: "center", padding: "30px" }}>
-                    No hay espacios registrados.
+                    {items.length === 0
+                      ? "No hay espacios registrados."
+                      : filtroTipo === "Parqueo"
+                      ? "No hay parqueos registrados."
+                      : "No hay bauleras registradas."}
                   </td>
                 </tr>
               )}

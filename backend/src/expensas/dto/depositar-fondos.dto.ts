@@ -18,6 +18,8 @@ export class DepositarFondosDto {
   @IsPositive()
   monto: number;
 
+  // Obsoletos: se aceptan para no romper clientes anteriores, pero se ignoran.
+  // La fecha siempre es la de hoy y el anticipo no lleva referencia.
   @IsOptional()
   @IsDateString()
   fecha?: string;

@@ -377,9 +377,7 @@ type AnticipoEntrada = {
   idDepartamento: string;
   departamento: number;
   monto: number;
-  fecha: string;
   metodo: string;
-  referencia: string;
   usuario: string;
 };
 
@@ -390,9 +388,8 @@ async function registrarAnticipoApi(anticipo: AnticipoEntrada) {
     body: JSON.stringify({
       id_departamento: Number(anticipo.idDepartamento),
       monto: anticipo.monto,
-      fecha: anticipo.fecha,
       metodo: anticipo.metodo,
-      referencia: anticipo.referencia || undefined,
+      // La fecha la pone el backend: siempre la de hoy
     }),
   });
   // La pantalla vuelve a pedir el historial al backend después de registrar
@@ -631,9 +628,6 @@ export default function PagosPage() {
   const [antOpen, setAntOpen] = useState(false);
   const [antDepto, setAntDepto] = useState("");
   const [antMonto, setAntMonto] = useState("");
-  const [antFecha, setAntFecha] = useState("");
-  const [antMetodo, setAntMetodo] = useState(METODOS[0]);
-  const [antRef, setAntRef] = useState("");
   const [guardandoAnt, setGuardandoAnt] = useState(false);
   const [errorAnt, setErrorAnt] = useState("");
 
@@ -896,8 +890,7 @@ export default function PagosPage() {
 
   const anticipoValido =
     !!deptoAnt &&
-    antMontoNum !== null &&
-    antFecha !== "";
+    antMontoNum !== null;
 
   // Acciones generales
   function cambiarFiltro(accion: () => void) {
@@ -981,9 +974,6 @@ export default function PagosPage() {
     setExito("");
     setAntDepto(numero !== undefined ? String(numero) : "");
     setAntMonto("");
-    setAntFecha(hoyISO());
-    setAntMetodo(METODOS[0]);
-    setAntRef("");
     setErrorAnt("");
     setAntOpen(true);
   }
@@ -1066,9 +1056,8 @@ export default function PagosPage() {
         idDepartamento: deptoAnt.id,
         departamento: deptoAnt.numero,
         monto: antMontoNum,
-        fecha: antFecha,
-        metodo: antMetodo,
-        referencia: antRef.trim(),
+        // El admin no elige método: se registra con el método del sistema
+        metodo: METODOS[0],
         usuario: readNombre(),
       });
 
@@ -2112,38 +2101,9 @@ export default function PagosPage() {
               <span>
                 Fecha <b>*</b>
               </span>
-              <input
-                type="date"
-                max={hoyISO()}
-                value={antFecha}
-                onChange={(e) => setAntFecha(e.target.value)}
-              />
+              <input value={fechaCorta(hoyISO())} readOnly disabled />
             </label>
 
-            <label className="field">
-              <span>
-                Método de pago <b>*</b>
-              </span>
-              <select
-                value={antMetodo}
-                onChange={(e) => setAntMetodo(e.target.value)}
-              >
-                {METODOS.map((metodo) => (
-                  <option key={metodo} value={metodo}>
-                    {metodo}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="field">
-              <span>Referencia</span>
-              <input
-                value={antRef}
-                onChange={(e) => setAntRef(e.target.value)}
-                placeholder="N.º de operación (opcional)"
-              />
-            </label>
           </div>
 
           {mensajeAntMonto && (

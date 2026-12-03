@@ -62,6 +62,7 @@ const ownerSections: NavigationSection[] = [
   { title: "Mi vivienda", items: [{ key: "departamentos", label: "Mi departamento", href: "/dashboard", icon: BuildingIcon }] },
   { title: "Finanzas", items: [
     { key: "mis-expensas", label: "Expensas", href: "/mis-expensas", icon: WalletIcon },
+    { key: "mis-anticipos", label: "Pagos anticipados", href: "/mis-anticipos", icon: WalletIcon },
     { key: "mi-estado-cuenta", label: "Estado de cuenta", href: "/mi-estado-cuenta", icon: WalletIcon },
   ] },
   { title: "Documentos", items: [{ key: "mis-documentos", label: "Documentos", href: "/mis-documentos", icon: FileIcon }] },

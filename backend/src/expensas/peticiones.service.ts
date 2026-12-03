@@ -17,7 +17,13 @@ import {
 import { ListarPeticionesDto } from './dto/peticion-pago.dto.js';
 import { MailService } from '../mail/mail.service.js';
 import { descifrar } from '../lib/cifrado.js';
-import { correoPagoAprobado, correoPagoRechazado } from './correos-peticion.js';
+import {
+  correoAnticipoAprobado,
+  correoAnticipoRechazado,
+  correoPagoAprobado,
+  correoPagoRechazado,
+} from './correos-peticion.js';
+import { leerMonto } from '../lib/validacion.js';
 import { enLaPaz } from './hora-la-paz.js';
 import { usuarioEnTransaccion } from '../lib/auditoria.js';
 
@@ -45,7 +51,10 @@ const esAdmin = (roles: string[] | undefined) =>
 // Datos de una petición para los listados: nunca la foto (se pide aparte)
 const SELECT_PETICION = {
   id: true,
+  tipo: true,
   id_pago_expensa: true,
+  id_departamento: true,
+  monto: true,
   estado: true,
   motivo_rechazo: true,
   fecha_revision: true,
@@ -255,20 +264,73 @@ export class PeticionesService {
     }
   }
 
-  /** Peticiones de todos los departamentos (admin), de la más nueva a la más antigua. */
-  async listar(filtros: ListarPeticionesDto) {
+  /**
+   * Petición de pago anticipado: el residente paga por QR un monto a cuenta (saldo a favor)
+   * de uno de sus departamentos y envía la foto. Al aprobarse se carga como fondos y paga
+   * sus deudas pendientes; no toca ninguna deuda mientras está en revisión.
+   */
+  async crearAnticipo(
+    datos: { id_departamento?: unknown; monto?: unknown },
+    archivo: Express.Multer.File | undefined,
+    idUsuario: string,
+  ) {
+    const foto = validarImagen(archivo, 'foto');
+    const monto = leerMonto(datos.monto, 'monto');
+    const texto = String(datos.id_departamento ?? '').trim();
+    if (!/^\d+$/.test(texto)) throw new BadRequestException('Indica el departamento');
+    const idDepartamento = BigInt(texto);
+
+    const ocupa = await this.prisma.departamento_usuario.findFirst({
+      where: { id_usuario: idUsuario, id_departamento: idDepartamento, estatus: true },
+      select: { id: true },
+    });
+    if (!ocupa) throw new ForbiddenException('Ese departamento no es tuyo');
+
+    const peticion = await this.prisma.$transaction(async (tx) => {
+      await usuarioEnTransaccion(tx, idUsuario);
+      return tx.peticion_pago.create({
+        data: {
+          tipo: 'anticipo',
+          id_departamento: idDepartamento,
+          monto,
+          id_usuario: idUsuario,
+          foto: Buffer.from(foto.buffer),
+          foto_mime: foto.mimetype,
+          foto_peso: BigInt(foto.size),
+        },
+        select: SELECT_PETICION,
+      });
+    });
+    return this.formatear(peticion);
+  }
+
+  /** Peticiones de pago anticipado que envió el usuario (para su historial). */
+  async listarMisAnticipos(idUsuario: string) {
     const peticiones = await this.prisma.peticion_pago.findMany({
-      where: filtros.estado ? { estado: filtros.estado } : {},
+      where: { id_usuario: idUsuario, tipo: 'anticipo' },
       select: SELECT_PETICION,
       orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
     });
     return this.formatearVarias(peticiones);
   }
 
-  /** Peticiones que envió el usuario, de la más nueva a la más antigua. */
+  /** Peticiones de todos los departamentos (admin), de la más nueva a la más antigua. */
+  async listar(filtros: ListarPeticionesDto) {
+    const peticiones = await this.prisma.peticion_pago.findMany({
+      where: {
+        ...(filtros.estado && { estado: filtros.estado }),
+        ...(filtros.tipo && { tipo: filtros.tipo }),
+      },
+      select: SELECT_PETICION,
+      orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+    });
+    return this.formatearVarias(peticiones);
+  }
+
+  /** Peticiones de pago de expensas que envió el usuario (las de anticipo van aparte). */
   async listarMias(idUsuario: string) {
     const peticiones = await this.prisma.peticion_pago.findMany({
-      where: { id_usuario: idUsuario },
+      where: { id_usuario: idUsuario, tipo: 'expensa' },
       select: SELECT_PETICION,
       orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
     });
@@ -295,26 +357,45 @@ export class PeticionesService {
   async aprobar(idPeticion: number, idAdmin: string) {
     const peticion = await this.buscarEnRevision(idPeticion);
 
-    const factura = await this.prisma.$transaction(async (tx) => {
-      await usuarioEnTransaccion(tx, idAdmin);
-      const { count } = await tx.peticion_pago.updateMany({
-        where: { id: peticion.id, estado: 'en_revision' },
-        data: { estado: 'aprobada', id_usuario_revisor: idAdmin, fecha_revision: new Date() },
-      });
-      if (count === 0) throw new ConflictException('Esta petición ya fue revisada');
+    const factura = await this.prisma.$transaction(
+      async (tx) => {
+        await usuarioEnTransaccion(tx, idAdmin);
+        const { count } = await tx.peticion_pago.updateMany({
+          where: { id: peticion.id, estado: 'en_revision' },
+          data: { estado: 'aprobada', id_usuario_revisor: idAdmin, fecha_revision: new Date() },
+        });
+        if (count === 0) throw new ConflictException('Esta petición ya fue revisada');
 
-      return this.expensas.pagarDeudaEnRevision(
-        tx,
-        peticion.id_pago_expensa,
-        peticion.created_at,
-        peticion.id,
-        idAdmin,
-      );
-    });
+        // Pago anticipado: se carga como saldo a favor (entra a caja y paga deudas pendientes)
+        if (peticion.tipo === 'anticipo') {
+          await this.expensas.depositarFondosEnTx(tx, {
+            idDepartamento: peticion.id_departamento!,
+            monto: peticion.monto!,
+            fecha: new Date(),
+            metodo: 'QR',
+            referencia: `Petición #${peticion.id}`,
+            idUsuario: idAdmin,
+            detalle: `Pago anticipado por QR (petición #${peticion.id})`,
+          });
+          return null;
+        }
+
+        return this.expensas.pagarDeudaEnRevision(
+          tx,
+          peticion.id_pago_expensa!,
+          peticion.created_at,
+          peticion.id,
+          idAdmin,
+        );
+      },
+      { timeout: 30000 },
+    );
 
     const respuesta = await this.obtener(peticion.id);
     // El correo va después de la transacción y sin esperarlo: si falla, el pago sigue aprobado
-    void this.avisar(respuesta, (datos) => correoPagoAprobado(datos, factura.id.toString()));
+    void this.avisar(respuesta, (datos) =>
+      factura ? correoPagoAprobado(datos, factura.id.toString()) : correoAnticipoAprobado(datos),
+    );
     return respuesta;
   }
 
@@ -338,17 +419,24 @@ export class PeticionesService {
       });
       if (count === 0) throw new ConflictException('Esta petición ya fue revisada');
 
-      await tx.pago_expensa.updateMany({
-        where: { id: peticion.id_pago_expensa, id_estado: ESTADO_EN_REVISION },
-        data: { id_estado: ESTADO_PENDIENTE },
-      });
+      // Un pago anticipado no tiene deuda: solo queda rechazado con su motivo
+      if (peticion.id_pago_expensa) {
+        await tx.pago_expensa.updateMany({
+          where: { id: peticion.id_pago_expensa, id_estado: ESTADO_EN_REVISION },
+          data: { id_estado: ESTADO_PENDIENTE },
+        });
+      }
     });
 
     // Recalcula la mora desde el vencimiento real, sin esperar al cron
-    await this.expensas.aplicarVencimientos();
+    if (peticion.id_pago_expensa) await this.expensas.aplicarVencimientos();
 
     const respuesta = await this.obtener(peticion.id);
-    void this.avisar(respuesta, (datos) => correoPagoRechazado(datos, motivo.trim()));
+    void this.avisar(respuesta, (datos) =>
+      peticion.tipo === 'anticipo'
+        ? correoAnticipoRechazado(datos, motivo.trim())
+        : correoPagoRechazado(datos, motivo.trim()),
+    );
     return respuesta;
   }
 
@@ -369,11 +457,11 @@ export class PeticionesService {
         armar({
           nombre: peticion.copropietario.nombre,
           departamento: peticion.departamento,
-          periodo: peticion.deuda.periodo,
+          periodo: peticion.deuda?.periodo ?? '',
           enviada: peticion.enviada,
-          monto: peticion.deuda.monto,
-          mora: peticion.deuda.mora,
-          total: peticion.deuda.total,
+          monto: peticion.deuda?.monto ?? peticion.total,
+          mora: peticion.deuda?.mora ?? 0,
+          total: peticion.total,
         }),
       );
     } catch (e) {
@@ -386,7 +474,7 @@ export class PeticionesService {
   private async buscarEnRevision(idPeticion: number) {
     const peticion = await this.prisma.peticion_pago.findUnique({
       where: { id: BigInt(idPeticion) },
-      select: { id: true, id_pago_expensa: true, estado: true, created_at: true },
+      select: { id: true, tipo: true, id_pago_expensa: true, id_departamento: true, monto: true, estado: true, created_at: true },
     });
     if (!peticion) throw new NotFoundException('Petición no encontrada');
     if (peticion.estado !== 'en_revision') {
@@ -404,13 +492,17 @@ export class PeticionesService {
   }
 
   private async formatearVarias(peticiones: PeticionListada[]) {
-    const ids = [...new Set(peticiones.map((p) => p.pago_expensa.id_departamento))];
+    const idDepto = (p: PeticionListada) => p.pago_expensa?.id_departamento ?? p.id_departamento;
+    const ids = [...new Set(peticiones.map(idDepto).filter((x): x is bigint => x !== null))];
     const departamentos = await this.prisma.departamento.findMany({
       where: { id: { in: ids } },
       select: { id: true, numero: true },
     });
     const numeros = new Map(departamentos.map((d) => [d.id, d.numero]));
-    return peticiones.map((p) => this.formatearUna(p, numeros.get(p.pago_expensa.id_departamento)));
+    return peticiones.map((p) => {
+      const id = idDepto(p);
+      return this.formatearUna(p, id !== null ? numeros.get(id) : undefined);
+    });
   }
 
   private async formatear(p: PeticionListada) {
@@ -420,25 +512,32 @@ export class PeticionesService {
 
   private formatearUna(p: PeticionListada, numeroDepartamento: number | undefined) {
     const deuda = p.pago_expensa;
-    const monto = deuda.pago_expensa_extra.reduce((t, e) => t.plus(e.monto), deuda.monto);
+    const monto = deuda ? deuda.pago_expensa_extra.reduce((t, e) => t.plus(e.monto), deuda.monto) : null;
     const copropietario = p.usuario_peticion_pago_id_usuarioTousuario;
     const revisor = p.usuario_peticion_pago_id_usuario_revisorTousuario;
     return {
       id: p.id.toString(),
-      id_pago_expensa: p.id_pago_expensa.toString(),
+      // 'expensa': pago de una deuda · 'anticipo': pago anticipado (saldo a favor)
+      tipo: p.tipo === 'anticipo' ? ('anticipo' as const) : ('expensa' as const),
+      id_pago_expensa: p.id_pago_expensa?.toString() ?? null,
       departamento: numeroDepartamento ?? null,
       estado: p.estado,
       motivo_rechazo: p.motivo_rechazo,
       enviada: p.created_at,
       fecha_revision: p.fecha_revision,
       foto: { mime: p.foto_mime, peso: Number(p.foto_peso) },
-      deuda: {
-        periodo: periodoDe(deuda.fecha_vencimiento),
-        vencimiento: deuda.fecha_vencimiento,
-        monto: monto.toNumber(),
-        mora: deuda.monto_mora.toNumber(),
-        total: monto.plus(deuda.monto_mora).toNumber(),
-      },
+      // Monto que cubre la petición: el total de la deuda o el monto anticipado
+      total: deuda && monto ? monto.plus(deuda.monto_mora).toNumber() : (p.monto?.toNumber() ?? 0),
+      deuda:
+        deuda && monto
+          ? {
+              periodo: periodoDe(deuda.fecha_vencimiento),
+              vencimiento: deuda.fecha_vencimiento,
+              monto: monto.toNumber(),
+              mora: deuda.monto_mora.toNumber(),
+              total: monto.plus(deuda.monto_mora).toNumber(),
+            }
+          : null,
       copropietario: { id: copropietario.id, nombre: nombreCompleto(copropietario) },
       revisor: revisor ? { id: revisor.id, nombre: nombreCompleto(revisor) } : null,
     };

@@ -49,4 +49,38 @@ export class DatosPruebaController {
       pago_expensa: deudas.count,
     };
   }
+
+  /**
+   * TEMPORAL, solo para pruebas: borra todos los ingresos y gastos (egresos) y sus
+   * movimientos de caja (con sus anulaciones). Los demás movimientos de caja se mantienen.
+   * Requiere { "confirmar": "BORRAR" }.
+   */
+  @Delete('ingresos-egresos')
+  async borrarIngresosEgresos(@Body() body: { confirmar?: string }, @CurrentUser('id') idUsuario: string) {
+    if (!relojSimuladoActivo()) throw new NotFoundException();
+    if (body?.confirmar !== 'BORRAR') {
+      throw new BadRequestException('Envíe { "confirmar": "BORRAR" } para borrar los datos');
+    }
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        await usuarioEnTransaccion(tx, idUsuario);
+        const deCaja = { OR: [{ id_ingreso: { not: null } }, { id_gasto: { not: null } }] };
+        const numeros = (await tx.movimiento_caja.findMany({ where: deCaja, select: { numero: true } })).map(
+          (m) => m.numero,
+        );
+        // Primero los contra-movimientos que anularon a esos, luego los movimientos (apuntan a ingreso/gasto)
+        const anulaciones = await tx.movimiento_caja.deleteMany({ where: { anula_a: { in: numeros } } });
+        const movimientos = await tx.movimiento_caja.deleteMany({ where: deCaja });
+        const ingresos = await tx.ingreso.deleteMany();
+        const gastos = await tx.gasto.deleteMany();
+        return {
+          ingreso: ingresos.count,
+          gasto: gastos.count,
+          movimiento_caja: movimientos.count + anulaciones.count,
+        };
+      },
+      { maxWait: 15000, timeout: 30000 },
+    );
+  }
 }

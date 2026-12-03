@@ -681,6 +681,7 @@ model departamento {
   departamento_foto                                                   departamento_foto[]
   departamento_parqueo                                                departamento_parqueo[]
   departamento_usuario                                                departamento_usuario[]
+  peticion_pago                                                       peticion_pago[]
 
   @@schema("public")
 }
@@ -1169,20 +1170,24 @@ model pago_expensa_extra {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model peticion_pago {
-  id                                                BigInt       @id @default(autoincrement())
-  id_pago_expensa                                   BigInt       @unique(map: "uq_peticion_en_revision", where: raw("((estado)::text = 'en_revision'::text)"))
-  id_usuario                                        String       @db.Uuid
+  id                                                BigInt        @id @default(autoincrement())
+  id_pago_expensa                                   BigInt?       @unique(map: "uq_peticion_en_revision", where: raw("((estado)::text = 'en_revision'::text)"))
+  id_usuario                                        String        @db.Uuid
   foto                                              Bytes
-  foto_mime                                         String       @db.VarChar(100)
+  foto_mime                                         String        @db.VarChar(100)
   foto_peso                                         BigInt
-  estado                                            String       @default("en_revision") @db.VarChar(20)
-  motivo_rechazo                                    String?      @db.VarChar(255)
-  id_usuario_revisor                                String?      @db.Uuid
-  fecha_revision                                    DateTime?    @db.Timestamptz(6)
-  created_at                                        DateTime     @default(now()) @db.Timestamptz(6)
-  pago_expensa                                      pago_expensa @relation(fields: [id_pago_expensa], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  usuario_peticion_pago_id_usuarioTousuario         usuario      @relation("peticion_pago_id_usuarioTousuario", fields: [id_usuario], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  usuario_peticion_pago_id_usuario_revisorTousuario usuario?     @relation("peticion_pago_id_usuario_revisorTousuario", fields: [id_usuario_revisor], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  estado                                            String        @default("en_revision") @db.VarChar(20)
+  motivo_rechazo                                    String?       @db.VarChar(255)
+  id_usuario_revisor                                String?       @db.Uuid
+  fecha_revision                                    DateTime?     @db.Timestamptz(6)
+  created_at                                        DateTime      @default(now()) @db.Timestamptz(6)
+  tipo                                              String        @default("expensa") @db.VarChar(20)
+  id_departamento                                   BigInt?
+  monto                                             Decimal?      @db.Decimal(12, 2)
+  departamento                                      departamento? @relation(fields: [id_departamento], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  pago_expensa                                      pago_expensa? @relation(fields: [id_pago_expensa], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  usuario_peticion_pago_id_usuarioTousuario         usuario       @relation("peticion_pago_id_usuarioTousuario", fields: [id_usuario], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  usuario_peticion_pago_id_usuario_revisorTousuario usuario?      @relation("peticion_pago_id_usuario_revisorTousuario", fields: [id_usuario_revisor], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([estado, created_at], map: "idx_peticion_estado")
   @@schema("public")

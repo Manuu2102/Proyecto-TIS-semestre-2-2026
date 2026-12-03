@@ -115,6 +115,34 @@ export class PeticionesController {
     return this.peticiones.crear(idPago, archivo, idUsuario);
   }
 
+  /**
+   * Petición de pago anticipado por QR (multipart: "foto", "id_departamento" y "monto").
+   * Al aprobarse se carga como saldo a favor del departamento.
+   */
+  @Post('anticipos/comprobante')
+  @UseInterceptors(subida('foto'))
+  enviarAnticipo(
+    @Body() datos: { id_departamento?: string; monto?: string },
+    @UploadedFile() archivo: Express.Multer.File | undefined,
+    @CurrentUser('id') idUsuario: string,
+  ) {
+    return this.peticiones.crearAnticipo(datos, archivo, idUsuario);
+  }
+
+  /**
+   * Mis pagos anticipados: peticiones QR (con su estado), depósitos de fondos de mis
+   * departamentos y el saldo a favor actual.
+   */
+  @Get('anticipos/mios')
+  async misAnticipos(@CurrentUser('id') idUsuario: string) {
+    const [peticiones, depositos, saldo] = await Promise.all([
+      this.peticiones.listarMisAnticipos(idUsuario),
+      this.expensas.depositosDeUsuario(idUsuario),
+      this.expensas.saldoFavorDeUsuario(idUsuario),
+    ]);
+    return { saldo: saldo.saldo, peticiones, depositos };
+  }
+
   /** Peticiones que envié. */
   @Get('peticiones/mias')
   listarMias(@CurrentUser('id') idUsuario: string) {
@@ -132,7 +160,7 @@ export class PeticionesController {
 
   /* -------------------------------------- Admin -------------------------------------- */
 
-  /** Peticiones de pago: ?estado=en_revision|aprobada|rechazada */
+  /** Peticiones de pago: ?estado=en_revision|aprobada|rechazada&tipo=expensa|anticipo */
   @Get('peticiones')
   @Roles('ADMINISTRADOR')
   listar(@Query() filtros: ListarPeticionesDto) {
