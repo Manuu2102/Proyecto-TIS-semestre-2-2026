@@ -5,98 +5,72 @@ import { DashboardLayout } from "../../../components/DashboardLayout";
 import { Modal } from "../../../components/Modal";
 import { useConfirm } from "../../../components/ConfirmModal";
 import { ShieldIcon, UsersIcon } from "../../../components/Icons";
+import { api, apiDelete, apiPost } from "../../../lib/api";
 
-type ManagedRole = "ADMINISTRADOR" | "DIRECTORIO" | "CONSULTA";
+// Solo estos tres roles entran al sistema; sus id vienen del backend (GET /roles)
+type RolSistema = { id: number; nombre: string };
 
 type UserRecord = {
   id: string;
   nombre: string;
   email: string;
   role: string;
+  idRol: number | null;
+  tieneAcceso: boolean;
   estatus: boolean;
 };
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+type Aviso = { tipo: "ok" | "error"; texto: string } | null;
 
-function getToken() {
-  return sessionStorage.getItem("token");
-}
+const ETIQUETA_ROL: Record<string, string> = {
+  ADMINISTRADOR: "Administradores",
+  COPROPIETARIO: "Copropietarios",
+  INQUILINO: "Inquilinos",
+};
 
-async function apiFetch(path: string, options: RequestInit = {}) {
-  const token = getToken();
-  const response = await fetch(`${API_URL}${path}`, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      ...options.headers,
-    },
-  });
-
-  const data = await response.json().catch(() => null);
-
-  if (!response.ok) {
-    throw new Error(data?.message || "Error en la solicitud");
-  }
-
-  return data;
-}
+// BACKEND: GET /usuarios (solo activos) y GET /roles (administrador, copropietario, inquilino)
+const cargarUsuariosApi = () => api<UserRecord[]>("/usuarios");
+const cargarRolesApi = () => api<RolSistema[]>("/roles");
+// BACKEND: POST /usuarios/assign-role → reemplaza el rol del usuario
+const asignarRolApi = (idUsuario: string, idRol: number) =>
+  apiPost("/usuarios/assign-role", { id_usuario: idUsuario, id_rol: idRol });
+// BACKEND: DELETE /usuarios/:id → desactiva al usuario (ya no puede entrar)
+const eliminarUsuarioApi = (idUsuario: string) => apiDelete(`/usuarios/${idUsuario}`);
 
 export default function UsuariosRolesPage() {
   const [users, setUsers] = useState<UserRecord[]>([]);
+  const [roles, setRoles] = useState<RolSistema[]>([]);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  /** Vuelve a pedir los usuarios para mostrar el estado real tras cada cambio. */
   async function loadUsers() {
-    setLoading(true);
-    setError("");
     try {
-      const data = await apiFetch("/usuarios");
-      setUsers(data);
+      setUsers(await cargarUsuariosApi());
+      setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo cargar la lista de usuarios.");
-    } finally {
-      setLoading(false);
     }
   }
 
   useEffect(() => {
-  let isMounted = true;
+    let vigente = true;
+    Promise.all([cargarUsuariosApi(), cargarRolesApi()])
+      .then(([us, rs]) => {
+        if (!vigente) return;
+        setUsers(us);
+        setRoles(rs);
+      })
+      .catch((err) => vigente && setError(err instanceof Error ? err.message : "No se pudo cargar la lista de usuarios."))
+      .finally(() => vigente && setLoading(false));
+    return () => {
+      vigente = false;
+    };
+  }, []);
 
-  const fetchUsers = async () => {
-    setLoading(true);
-    setError("");
-
-    try {
-      const data = await apiFetch("/usuarios");
-      if (isMounted) setUsers(data);
-    } catch (err) {
-      if (isMounted) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "No se pudo cargar la lista de usuarios."
-        );
-      }
-    } finally {
-      if (isMounted) setLoading(false);
-    }
-  };
-
-  void fetchUsers();
-
-  return () => {
-    isMounted = false;
-  };
-}, []);
-
-  function openManager() {
-    setOpen(true);
-  }
-
-  const roleCount = (role: ManagedRole) =>
-    users.filter((u) => u.role === role).length;
+  const roleCount = (nombre: string) => users.filter((u) => u.role === nombre).length;
+  const sinAcceso = users.filter((u) => !u.tieneAcceso).length;
 
   return (
     <DashboardLayout active="usuarios-roles">
@@ -104,7 +78,7 @@ export default function UsuariosRolesPage() {
         <div>
           <span className="eyebrow">SEGURIDAD</span>
           <h1>Usuarios y roles</h1>
-          <p>Administra los usuarios del sistema y los roles que determinan sus permisos.</p>
+          <p>Administra los usuarios del sistema y el rol de cada uno: administrador, copropietario o inquilino.</p>
         </div>
       </div>
 
@@ -117,12 +91,13 @@ export default function UsuariosRolesPage() {
           <h2>Control de usuarios y permisos</h2>
           <p>Desde este módulo puedes asignar roles y eliminar usuarios. Los cambios quedan registrados automáticamente en auditoría.</p>
           <div className="hu48-role-chips">
-            {(["ADMINISTRADOR", "DIRECTORIO", "CONSULTA"] as const).map((role) => (
-              <span key={role}><b>{roleCount(role)}</b>{role}</span>
+            {roles.map((rol) => (
+              <span key={rol.id}><b>{loading ? "…" : roleCount(rol.nombre)}</b>{ETIQUETA_ROL[rol.nombre] ?? rol.nombre}</span>
             ))}
+            {!loading && sinAcceso > 0 && <span><b>{sinAcceso}</b>Sin acceso</span>}
           </div>
         </div>
-        <button className="btn btn-primary usuarios-roles-open" onClick={openManager} disabled={loading}>
+        <button className="btn btn-primary usuarios-roles-open" onClick={() => setOpen(true)} disabled={loading || roles.length === 0}>
           <UsersIcon size={17} /> Gestionar roles
         </button>
       </section>
@@ -148,6 +123,7 @@ export default function UsuariosRolesPage() {
       <RoleManagerModal
         open={open}
         users={users}
+        roles={roles}
         onUsersReload={loadUsers}
         onClose={() => setOpen(false)}
       />
@@ -158,85 +134,72 @@ export default function UsuariosRolesPage() {
 function RoleManagerModal({
   open,
   users,
+  roles,
   onUsersReload,
   onClose,
 }: {
   open: boolean;
   users: UserRecord[];
-  onUsersReload: () => void;
+  roles: RolSistema[];
+  onUsersReload: () => Promise<void>;
   onClose: () => void;
 }) {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [message, setMessage] = useState("");
+  const [aviso, setAviso] = useState<Aviso>(null);
   const [confirmar, modalConfirmar] = useConfirm();
 
   function handleClose() {
-    setMessage("");
+    setAviso(null);
     onClose();
   }
 
-  async function changeRole(idUsuario: string, roleNombre: ManagedRole) {
-    const usuario = users.find((u) => u.id === idUsuario);
+  async function changeRole(user: UserRecord, idRol: number) {
+    const nuevo = roles.find((r) => r.id === idRol);
+    if (!nuevo) return;
     const ok = await confirmar({
       title: "Cambiar rol",
-      message: <>¿Cambiar el rol de <strong>{usuario?.nombre ?? "este usuario"}</strong> de {usuario?.role ?? "—"} a <strong>{roleNombre}</strong>?</>,
+      message: <>¿Cambiar el rol de <strong>{user.nombre}</strong> de {user.role} a <strong>{nuevo.nombre}</strong>?</>,
       warning: "Sus permisos cambiarán de inmediato.",
       confirmText: "Sí, cambiar rol",
       tone: "primary",
     });
     if (!ok) return;
 
-    setSavingId(idUsuario);
-    setMessage("");
+    setSavingId(user.id);
+    setAviso(null);
     try {
-      // Necesitas el id numérico del rol — ajusta según cómo tengas cargada tu tabla `rol`
-      const ID_ROL: Record<ManagedRole, number> = {
-        ADMINISTRADOR: 1,
-        DIRECTORIO: 2,
-        CONSULTA: 3,
-      };
-
-      await apiFetch("/usuarios/assign-role", {
-        method: "POST",
-        body: JSON.stringify({
-          id_usuario: idUsuario,
-          id_rol: ID_ROL[roleNombre],
-        }),
-      });
-
-      onUsersReload();
-      setMessage(`Rol actualizado correctamente.`);
+      await asignarRolApi(user.id, idRol);
+      await onUsersReload();
+      setAviso({ tipo: "ok", texto: `Rol de ${user.nombre} actualizado a ${nuevo.nombre}.` });
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "No se pudo actualizar el rol.");
+      setAviso({ tipo: "error", texto: err instanceof Error ? err.message : "No se pudo actualizar el rol." });
     } finally {
       setSavingId(null);
     }
   }
 
-  async function deleteUser(idUsuario: string, nombre: string) {
+  async function deleteUser(user: UserRecord) {
     const ok = await confirmar({
       title: "Eliminar usuario",
-      message: <>¿Seguro que deseas eliminar a <strong>{nombre}</strong>?</>,
-      warning: "Perderá el acceso al sistema. Esta acción no se puede deshacer.",
+      message: <>¿Seguro que deseas eliminar a <strong>{user.nombre}</strong>?</>,
+      warning: "Perderá el acceso al sistema. Sus pagos y registros se conservan en el historial.",
       confirmText: "Sí, eliminar",
     });
     if (!ok) return;
 
-    setDeletingId(idUsuario);
-    setMessage("");
+    setDeletingId(user.id);
+    setAviso(null);
     try {
-      await apiFetch(`/usuarios/${idUsuario}`, { method: "DELETE" });
-      onUsersReload();
-      setMessage(`Usuario eliminado: ${nombre}.`);
+      await eliminarUsuarioApi(user.id);
+      await onUsersReload();
+      setAviso({ tipo: "ok", texto: `Usuario eliminado: ${user.nombre}.` });
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "No se pudo eliminar el usuario.");
+      setAviso({ tipo: "error", texto: err instanceof Error ? err.message : "No se pudo eliminar el usuario." });
     } finally {
       setDeletingId(null);
     }
   }
-
-  const adminRoles: ManagedRole[] = ["ADMINISTRADOR", "DIRECTORIO", "CONSULTA"];
 
   return (
     <>
@@ -245,37 +208,47 @@ function RoleManagerModal({
         <div className="hu48-modal-intro">
           <p>Selecciona el rol que determinará los permisos de cada usuario. Los cambios se registran automáticamente en auditoría.</p>
         </div>
+        {aviso && (
+          <div className={`alert ${aviso.tipo === "ok" ? "alert-success" : "alert-error"} hu48-message`} role={aviso.tipo === "ok" ? "status" : "alert"}>
+            {aviso.texto}
+          </div>
+        )}
         <div className="hu48-role-table">
           <div className="hu48-role-row hu48-role-header">
             <span>USUARIO</span><span>ROL ACTUAL</span><span>ASIGNAR ROL</span><span>ACCIÓN</span>
           </div>
-          {users.map((user) => (
-            <div className="hu48-role-row" key={user.id}>
-              <div><strong>{user.nombre}</strong><small>{user.email}</small></div>
-              <span className="role-badge">{user.role}</span>
-              <select
-                value={adminRoles.includes(user.role as ManagedRole) ? user.role : "CONSULTA"}
-                disabled={savingId === user.id || deletingId === user.id}
-                onChange={(e) => changeRole(user.id, e.target.value as ManagedRole)}
-                aria-label={`Rol de ${user.nombre}`}
-              >
-                {adminRoles.map((role) => (
-                  <option key={role} value={role}>{role}</option>
-                ))}
-              </select>
-              <button
-                className="btn btn-danger hu48-delete-btn"
-                type="button"
-                disabled={savingId === user.id || deletingId === user.id}
-                onClick={() => deleteUser(user.id, user.nombre)}
-                aria-label={`Eliminar a ${user.nombre}`}
-              >
-                {deletingId === user.id ? "Eliminando..." : "Eliminar"}
-              </button>
-            </div>
-          ))}
+          {users.length === 0 && <div className="empty-state">No hay usuarios activos.</div>}
+          {users.map((user) => {
+            const ocupado = savingId === user.id || deletingId === user.id;
+            const actual = user.tieneAcceso && user.idRol !== null ? String(user.idRol) : "";
+            return (
+              <div className="hu48-role-row" key={user.id}>
+                <div><strong>{user.nombre}</strong><small>{user.email || "Sin correo"}</small></div>
+                <span className="role-badge">{user.tieneAcceso ? user.role : `${user.role} · sin acceso`}</span>
+                <select
+                  value={actual}
+                  disabled={ocupado}
+                  onChange={(e) => e.target.value && changeRole(user, Number(e.target.value))}
+                  aria-label={`Rol de ${user.nombre}`}
+                >
+                  {actual === "" && <option value="">Elegir rol…</option>}
+                  {roles.map((rol) => (
+                    <option key={rol.id} value={rol.id}>{rol.nombre}</option>
+                  ))}
+                </select>
+                <button
+                  className="btn btn-danger hu48-delete-btn"
+                  type="button"
+                  disabled={ocupado}
+                  onClick={() => deleteUser(user)}
+                  aria-label={`Eliminar a ${user.nombre}`}
+                >
+                  {deletingId === user.id ? "Eliminando..." : "Eliminar"}
+                </button>
+              </div>
+            );
+          })}
         </div>
-        {message && <div className="alert alert-success hu48-message">{message}</div>}
         <div className="hu48-audit-note">
           <ShieldIcon size={18} />
           <div><strong>Registro de auditoría</strong><span>Cada cambio guarda usuario, fecha, rol anterior y nuevo rol.</span></div>

@@ -1,9 +1,8 @@
 import { BadRequestException, HttpException } from '@nestjs/common';
-import { PrismaService } from '../prisma/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { CajaService } from '../caja/caja.service.js';
 import { hoyISO } from './formato.js';
-import { leerId, leerMonto, leerOpcional } from './validacion.js';
+import { leerMonto, leerOpcional } from './validacion.js';
 
 /**
  * Lógica común de ingresos (HU-15) y gastos (HU-16): validar los datos del registro y
@@ -19,45 +18,37 @@ const METODOS: Metodo[] = ['efectivo', 'transferencia', 'deposito'];
 export type DatosRegistro = {
   fecha: string;
   monto: Prisma.Decimal;
-  idCategoria: bigint;
-  categoria: string;
   descripcion: string | null;
   proveedor: string | null;
   metodo: Metodo;
 };
 
 /** Valida el formulario con un mensaje claro por campo (HU-15 #2-#6, HU-16 #2-#6). */
-export async function leerRegistro(
-  prisma: PrismaService,
-  dto: Record<string, unknown>,
-  tipo: TipoRegistro,
-): Promise<DatosRegistro> {
+export function leerRegistro(dto: Record<string, unknown>, tipo: TipoRegistro): DatosRegistro {
   // Siempre la fecha de hoy en Bolivia: se ignora la que mande el front
   const fecha = hoyISO();
   const monto = leerMonto(dto.monto, 'monto');
-  const idCategoria = leerId(dto.id_categoria, 'categoría');
 
-  const categoria = await prisma.categoria_movimiento.findUnique({ where: { id: idCategoria } });
-  if (!categoria) throw new BadRequestException('La categoría seleccionada no existe.');
-  if (categoria.tipo !== tipo) {
-    throw new BadRequestException(`La categoría seleccionada no es de tipo "${tipo}".`);
-  }
-  if (!categoria.activa) throw new BadRequestException('La categoría seleccionada está inactiva.');
+  // Ni ingresos ni gastos llevan categoría (la columna id_categoria queda en null)
 
   // El método de pago queda como dato del registro; el dinero siempre pasa por caja.
-  // Si no se indica, se toma efectivo (los obligatorios son fecha, monto y categoría).
+  // Si no se indica, se toma efectivo.
   const metodo = (String(dto.metodo ?? '').trim().toLowerCase() || 'efectivo') as Metodo;
   if (!METODOS.includes(metodo)) {
     throw new BadRequestException('El método debe ser efectivo, transferencia o depósito.');
   }
 
+  const descripcion = leerOpcional(dto.descripcion, 'descripción');
+  // En un gasto la descripción es obligatoria; ya no se registra proveedor
+  if (tipo === 'gasto' && !descripcion) {
+    throw new BadRequestException('La descripción es obligatoria.');
+  }
+
   return {
     fecha,
     monto,
-    idCategoria,
-    categoria: categoria.nombre,
-    descripcion: leerOpcional(dto.descripcion, 'descripción'),
-    proveedor: tipo === 'gasto' ? leerOpcional(dto.proveedor, 'proveedor o beneficiario') : null,
+    descripcion,
+    proveedor: null,
     metodo,
   };
 }
@@ -74,7 +65,7 @@ export async function registrarFlujoEnTx(
 ) {
   const esIngreso = d.tipo === 'ingreso';
   const detalle = [d.datos.proveedor, d.datos.descripcion].filter(Boolean).join(' - ');
-  const concepto = `${esIngreso ? 'Ingreso' : 'Gasto'} #${d.id}: ${d.datos.categoria}${detalle ? ` - ${detalle}` : ''}`;
+  const concepto = `${esIngreso ? 'Ingreso' : 'Gasto'} #${d.id}${detalle ? `: ${detalle}` : ''}`;
 
   const { movimiento } = await caja.registrarEnTx(tx, {
     tipo: esIngreso ? 'ENTRADA' : 'SALIDA',

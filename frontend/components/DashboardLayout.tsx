@@ -5,7 +5,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { BellIcon, BuildingIcon, FileIcon, HomeIcon, LayoutIcon, LockIcon, MenuIcon, ShieldIcon, UsersIcon, WalletIcon, WrenchIcon } from "./Icons";
 import { supabase } from "@/lib/supabase";
-import { irAlLoginPorExpiracion, vencimientoToken } from "@/lib/api";
+import { irAlLoginPorExpiracion, renovarSesion, vencimientoToken } from "@/lib/api";
+import { borrarSesion } from "@/lib/sesion";
+import { Notificaciones } from "./Notificaciones";
 
 type NavigationItem = {
   key: string;
@@ -41,7 +43,7 @@ const adminSections: NavigationSection[] = [
     { key: "peticiones-pago", label: "Peticiones de pago", href: "/peticiones-pago", icon: WalletIcon },
     { key: "estado-cuenta", label: "Estado de cuenta", href: "/estado-cuenta", icon: WalletIcon },
     { key: "ingresos-egresos", label: "Ingresos y egresos", href: "/ingresos-egresos", icon: WalletIcon },
-    { key: "caja-bancos", label: "Caja y bancos", href: "/caja-bancos", icon: WalletIcon },
+    { key: "caja", label: "Caja", href: "/caja", icon: WalletIcon },
   ] },
   { title: "Operaciones", items: [
     { key: "mantenimiento", label: "Ajustes", href: "/mantenimiento", icon: WrenchIcon },
@@ -52,7 +54,6 @@ const adminSections: NavigationSection[] = [
     { key: "seguridad", label: "Seguridad y auditoría", href: "/seguridad", icon: ShieldIcon },
   ] },
   { title: "Sistema", items: [
-    { key: "respaldo", label: "Respaldo y restauración", href: "/respaldo", icon: ShieldIcon },
     { key: "usuarios-roles", label: "Usuarios y roles", href: "/usuarios-roles", icon: UsersIcon },
   ] },
 ];
@@ -67,40 +68,20 @@ const ownerSections: NavigationSection[] = [
   { title: "Mi cuenta", items: [{ key: "mi-contrasena", label: "Cambiar contraseña", href: "/mi-contrasena", icon: LockIcon }] },
 ];
 
-const tenantSections: NavigationSection[] = [
-  { title: "Principal", items: [{ key: "dashboard", label: "Home", href: "/dashboard", icon: LayoutIcon }] },
-  { title: "Mi vivienda", items: [{ key: "departamentos", label: "Mi departamento", href: "/dashboard", icon: BuildingIcon }] },
-  { title: "Finanzas", items: [{ key: "finanzas", label: "Expensas y finanzas", href: "/finanzas", icon: WalletIcon }] },
-  { title: "Operaciones", items: [{ key: "mantenimiento", label: "Ajustes", href: "/mantenimiento", icon: WrenchIcon }] },
-  { title: "Documentos", items: [{ key: "documentos", label: "Gestión documental", href: "/documentos", icon: FileIcon }] },
-];
+// El inquilino tiene lo mismo que el copropietario, menos los documentos
+const tenantSections: NavigationSection[] = ownerSections.filter((section) => section.title !== "Documentos");
 
-const directorSections: NavigationSection[] = [
-  { title: "Principal", items: [{ key: "dashboard", label: "Home", href: "/dashboard", icon: LayoutIcon }] },
-  { title: "Finanzas", items: [{ key: "finanzas", label: "Expensas y finanzas", href: "/finanzas", icon: WalletIcon }] },
-  { title: "Operaciones", items: [{ key: "mantenimiento", label: "Ajustes", href: "/mantenimiento", icon: WrenchIcon }] },
-  { title: "Documentos", items: [{ key: "documentos", label: "Gestión documental", href: "/documentos", icon: FileIcon }] },
-  { title: "Seguridad", items: [{ key: "seguridad", label: "Seguridad y auditoría", href: "/seguridad", icon: ShieldIcon }] },
-];
-
-const consultationSections: NavigationSection[] = [
-  { title: "Principal", items: [{ key: "dashboard", label: "Home", href: "/dashboard", icon: LayoutIcon }] },
-  { title: "Consulta", items: [
-    { key: "departamentos", label: "Departamentos", href: "/departamentos", icon: BuildingIcon },
-    { key: "documentos", label: "Gestión documental", href: "/documentos", icon: FileIcon },
-  ] },
-];
 
 function sectionsForRole(role: string): NavigationSection[] {
   const normalized = role.trim().toUpperCase();
   if (normalized.startsWith("ADMIN")) return adminSections;
   if (normalized.startsWith("COPROPIETARIO")) return ownerSections;
   if (normalized.startsWith("INQUILINO")) return tenantSections;
-  if (normalized.startsWith("DIRECTORIO")) return directorSections;
-  return consultationSections;
+  // Solo administrador, copropietario e inquilino entran al sistema
+  return [];
 }
 
-const allNavigation = [...adminSections, ...ownerSections, ...tenantSections, ...directorSections, ...consultationSections].flatMap(section => section.items);
+const allNavigation = [...adminSections, ...ownerSections, ...tenantSections].flatMap(section => section.items);
 const titles: Record<string, string> = Object.fromEntries(allNavigation.map(item => [item.key, item.label]));
 
 function initials(name: string) {
@@ -115,7 +96,7 @@ function readSession(): { nombre: string; rol: string } | null {
   if (!activa) return null;
   return {
     nombre: sessionStorage.getItem("nombreUsuario") || "Usuario",
-    rol: sessionStorage.getItem("rolUsuario") || "Consulta",
+    rol: sessionStorage.getItem("rolUsuario") || "",
   };
 }
 
@@ -137,18 +118,20 @@ export function DashboardLayout({ children, active }: { children: React.ReactNod
     if (session === null) router.replace("/login");
   }, [session, router]);
 
+  // Un minuto antes de que venza el token se pide uno nuevo; si no se puede, al login.
+  // Cada renovación cambia `renovaciones` y vuelve a programar el siguiente aviso.
+  const [renovaciones, setRenovaciones] = useState(0);
   useEffect(() => {
     if (!session) return;
     const vence = vencimientoToken();
     if (vence === null) return;
-    const espera = vence - Date.now();
-    if (espera <= 0) {
-      irAlLoginPorExpiracion();
-      return;
-    }
-    const temporizador = setTimeout(irAlLoginPorExpiracion, espera);
+    const espera = Math.max(0, vence - Date.now() - 60_000);
+    const temporizador = setTimeout(async () => {
+      if (await renovarSesion()) setRenovaciones((n) => n + 1);
+      else irAlLoginPorExpiracion();
+    }, espera);
     return () => clearTimeout(temporizador);
-  }, [session]);
+  }, [session, renovaciones]);
 
   useEffect(() => {
     if (!session || pathname === "/dashboard" || pathname === "/login") return;
@@ -163,7 +146,7 @@ export function DashboardLayout({ children, active }: { children: React.ReactNod
       const { error } = await supabase.auth.signOut();
       if (error) console.error("Error al cerrar sesión:", error.message);
     } finally {
-      sessionStorage.clear();
+      borrarSesion();
       router.replace("/login");
       router.refresh();
     }
@@ -231,7 +214,7 @@ export function DashboardLayout({ children, active }: { children: React.ReactNod
             <span>Edificio Central</span><b>/</b><strong>{currentTitle}</strong>
           </div>
           <div className="topbar-actions">
-            <button className="top-icon" aria-label="Notificaciones"><BellIcon size={19} /><i /></button>
+            <Notificaciones />
             <div className="top-user">
               <div className="avatar">{initials(name)}</div>
               <div><strong>{name}</strong><span>{roleLabel}</span></div>

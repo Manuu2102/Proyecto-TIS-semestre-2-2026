@@ -2,15 +2,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "../../../lib/api";
-import {
-  obtenerCaja,
-  listarMovCaja,
-  listarCuentas,
-  listarMovBanco,
-} from "../../../lib/caja-bancos";
-import type { Caja, Cuenta, MovBanco, MovCaja } from "../../../lib/caja-bancos";
+import { obtenerCaja, listarMovCaja } from "../../../lib/caja";
+import type { Caja, MovCaja } from "../../../lib/caja";
 import { DashboardLayout } from "../../../components/DashboardLayout";
-import { BuildingIcon, CheckIcon, CreditCardIcon, FileIcon, PlusIcon, WalletIcon } from "../../../components/Icons";
+import { CheckIcon, CreditCardIcon, FileIcon, PlusIcon, WalletIcon } from "../../../components/Icons";
 
 // =====================================================================
 // Tipos de lo que responde el backend
@@ -62,7 +57,6 @@ type DeptoApi = { numero: number; ocupado: boolean };
 
 type Alerta = { color: string; titulo: string; detalle: string; href: string };
 type CajaResumen = { abierta: boolean; desde: string; saldo: number };
-type CuentaResumen = { id: number; banco: string; numero: string; titular: string; saldo: number };
 type PuntoSerie = { mes: string; ingresos: number; egresos: number };
 type FilaMora = {
   numero: number;
@@ -88,7 +82,6 @@ type MovimientoReciente = {
 type Datos = {
   periodoTxt: string;
   caja: CajaResumen | null;
-  cuentas: CuentaResumen[] | null;
   serie: PuntoSerie[] | null;
   expensasMes: { generadas: number; ocupados: number; pagadas: number } | null;
   adeudado: number | null;
@@ -127,10 +120,6 @@ function dia(valor: string) {
 function mayuscula(texto: string) {
   return texto.charAt(0).toUpperCase() + texto.slice(1);
 }
-function readRol(): string {
-  if (typeof window === "undefined") return "";
-  return (sessionStorage.getItem("rolUsuario") || "").toUpperCase();
-}
 function valor<T>(r: PromiseSettledResult<T>): T | null {
   return r.status === "fulfilled" ? r.value : null;
 }
@@ -141,12 +130,6 @@ function saldoCaja(caja: Caja, movs: MovCaja[]) {
     .filter((m) => !m.anulado && !m.anulaA)
     .reduce((s, m) => s + (m.tipo === "ENTRADA" ? m.monto : -m.monto), 0);
   return r2(caja.monto + suma);
-}
-function saldoCuenta(cuenta: Cuenta, movs: MovBanco[]) {
-  const suma = movs
-    .filter((m) => m.cuentaId === cuenta.id && !m.anulado && !m.anulaA)
-    .reduce((s, m) => s + m.signo * m.monto, 0);
-  return r2(cuenta.apertura + suma);
 }
 
 // =====================================================================
@@ -164,8 +147,6 @@ async function cargarFinanzas(): Promise<Datos> {
   const resultados = await Promise.allSettled([
     obtenerCaja(),
     listarMovCaja(),
-    listarCuentas(),
-    listarMovBanco(),
     api<{ ingresos: IngresoApi[] }>("/ingresos"),
     api<{ gastos: GastoApi[] }>("/gastos"),
     api<ResumenPagosApi>("/expensas/pagos/resumen"),
@@ -182,7 +163,7 @@ async function cargarFinanzas(): Promise<Datos> {
       : new Error("No se pudieron cargar los datos financieros.");
   }
 
-  const [rCaja, rMovCaja, rCuentas, rMovBanco, rIngresos, rGastos, rResumen, rHistorial, rMensuales, rDeptos] =
+  const [rCaja, rMovCaja, rIngresos, rGastos, rResumen, rHistorial, rMensuales, rDeptos] =
     resultados;
 
   // Caja
@@ -193,21 +174,6 @@ async function cargarFinanzas(): Promise<Datos> {
       ? { abierta: caja.abierta, desde: fechaCorta(caja.fecha), saldo: saldoCaja(caja, movCaja) }
       : null;
 
-  // Cuentas activas con su saldo actual
-  const cuentas = valor(rCuentas);
-  const movBanco = valor(rMovBanco);
-  const cuentasResumen: CuentaResumen[] | null =
-    cuentas && movBanco
-      ? cuentas
-          .filter((c) => c.activa)
-          .map((c) => ({
-            id: c.id,
-            banco: c.banco,
-            numero: c.numero,
-            titular: c.titular,
-            saldo: saldoCuenta(c, movBanco),
-          }))
-      : null;
 
   // Ingresos vs egresos de los últimos 3 meses (sin movimientos anulados).
   // Ingresos = ingresos registrados + expensas cobradas.
@@ -322,7 +288,6 @@ async function cargarFinanzas(): Promise<Datos> {
   return {
     periodoTxt: `${MESES[mes]} ${anio}`,
     caja: cajaResumen,
-    cuentas: cuentasResumen,
     serie,
     expensasMes,
     adeudado,
@@ -334,10 +299,10 @@ async function cargarFinanzas(): Promise<Datos> {
 }
 
 // =====================================================================
-// Resumen para administrador (completo) y directorio (solo lectura)
+// Resumen financiero del edificio (solo administrador)
 // =====================================================================
 
-function Resumen({ soloLectura }: { soloLectura: boolean }) {
+function Resumen() {
   const [datos, setDatos] = useState<Datos | null>(null);
   const [error, setError] = useState("");
   const [intento, setIntento] = useState(0);
@@ -381,9 +346,8 @@ function Resumen({ soloLectura }: { soloLectura: boolean }) {
     );
   }
 
-  const { periodoTxt, caja, cuentas, serie, expensasMes, adeudado, moraAcumulada, enMora, ultimos } = datos;
+  const { periodoTxt, caja, serie, expensasMes, adeudado, moraAcumulada, enMora, ultimos } = datos;
 
-  const totalBancos = cuentas ? cuentas.reduce((s, c) => s + c.saldo, 0) : null;
   const actual = serie ? serie[serie.length - 1] : null;
   const balance = actual ? actual.ingresos - actual.egresos : null;
   const maximo = serie ? Math.max(...serie.flatMap((s) => [s.ingresos, s.egresos]), 1) : 1;
@@ -406,7 +370,7 @@ function Resumen({ soloLectura }: { soloLectura: boolean }) {
     );
   }
   if (caja && !caja.abierta) {
-    alertas.push({ color: "#D9A441", titulo: "La caja aún no ha sido abierta", detalle: "Registra el monto inicial para empezar a usarla", href: "/caja-bancos" });
+    alertas.push({ color: "#D9A441", titulo: "La caja aún no ha sido abierta", detalle: "Registra el monto inicial para empezar a usarla", href: "/caja" });
   }
 
   return (
@@ -415,15 +379,13 @@ function Resumen({ soloLectura }: { soloLectura: boolean }) {
         <div>
           <p className="eyebrow">FINANZAS · {periodoTxt.toUpperCase()}</p>
           <h1>Resumen financiero</h1>
-          <p>{soloLectura ? "Supervisión financiera del edificio (solo lectura)." : "Cómo va el mes y qué necesita tu atención."}</p>
+          <p>Cómo va el mes y qué necesita tu atención.</p>
         </div>
-        {!soloLectura && (
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <Link href="/expensas" className="btn btn-secondary"><PlusIcon size={16} /> Generar expensas</Link>
-            <Link href="/pagos" className="btn btn-secondary"><CreditCardIcon size={16} /> Registrar pago</Link>
-            <Link href="/ingresos-egresos" className="btn btn-primary"><PlusIcon size={16} /> Nuevo movimiento</Link>
-          </div>
-        )}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Link href="/expensas" className="btn btn-secondary"><PlusIcon size={16} /> Generar expensas</Link>
+          <Link href="/pagos" className="btn btn-secondary"><CreditCardIcon size={16} /> Registrar pago</Link>
+          <Link href="/ingresos-egresos" className="btn btn-primary"><PlusIcon size={16} /> Nuevo movimiento</Link>
+        </div>
       </div>
 
       {datos.incompleto && (
@@ -442,40 +404,21 @@ function Resumen({ soloLectura }: { soloLectura: boolean }) {
           </small>
         </div>
         <div className="metric-card">
-          <div className="metric-icon soft"><BuildingIcon size={20} /></div>
-          <span>Saldo en bancos</span>
-          <strong>{totalBancos !== null ? bs(totalBancos) : "—"}</strong>
-          <small>
-            {cuentas
-              ? `${cuentas.length} ${cuentas.length === 1 ? "cuenta activa" : "cuentas activas"}`
-              : "No disponible"}
-          </small>
-        </div>
-        <div className="metric-card">
           <div className="metric-icon soft"><CheckIcon size={20} /></div>
           <span>Balance de {periodoTxt}</span>
           <strong>{balance !== null ? bs(balance) : "—"}</strong>
           <small>{actual ? `Ingresos ${bs(actual.ingresos)} · Egresos ${bs(actual.egresos)}` : "No disponible"}</small>
         </div>
-        {soloLectura ? (
-          <div className="metric-card">
-            <div className="metric-icon"><FileIcon size={20} /></div>
-            <span>Movimientos recientes</span>
-            <strong>{ultimos ? ultimos.length : "—"}</strong>
-            <small>{ultimos ? "Ingresos y gastos registrados" : "No disponible"}</small>
-          </div>
-        ) : (
-          <div className="metric-card">
-            <div className="metric-icon attention"><CreditCardIcon size={20} /></div>
-            <span>Monto adeudado</span>
-            <strong>{adeudado !== null ? bs(adeudado) : "—"}</strong>
-            <small>
-              {moraAcumulada !== null
-                ? `Mora acumulada ${bs(moraAcumulada)} · calculada automáticamente`
-                : "No disponible"}
-            </small>
-          </div>
-        )}
+        <div className="metric-card">
+          <div className="metric-icon attention"><CreditCardIcon size={20} /></div>
+          <span>Monto adeudado</span>
+          <strong>{adeudado !== null ? bs(adeudado) : "—"}</strong>
+          <small>
+            {moraAcumulada !== null
+              ? `Mora acumulada ${bs(moraAcumulada)} · calculada automáticamente`
+              : "No disponible"}
+          </small>
+        </div>
       </div>
 
       <div className="dashboard-bottom" style={{ marginBottom: 20 }}>
@@ -515,110 +458,79 @@ function Resumen({ soloLectura }: { soloLectura: boolean }) {
           </div>
         </section>
 
-        {soloLectura ? (
-          <section className="panel">
-            <div className="panel-heading">
-              <h3>Cuentas bancarias</h3>
-              <p>Saldo actual de cada cuenta del edificio.</p>
-            </div>
-            <div style={{ padding: "6px 20px 14px" }}>
-              {cuentas ? (
-                cuentas.length === 0 ? (
-                  <div className="empty-state">No hay cuentas bancarias activas.</div>
-                ) : (
-                  cuentas.map((c) => (
-                    <div key={c.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 0", borderBottom: "1px solid #F1ECE8" }}>
-                      <div style={{ flex: 1 }}>
-                        <strong style={{ display: "block", fontSize: 12 }}>{c.banco}</strong>
-                        <small style={{ color: "#766E69", fontSize: 10 }}>Cuenta {c.numero} · {c.titular}</small>
-                      </div>
-                      <strong>{bs(c.saldo)}</strong>
-                    </div>
-                  ))
-                )
-              ) : (
-                <div className="empty-state">No disponible</div>
-              )}
-            </div>
-          </section>
-        ) : (
-          <section className="panel">
-            <div className="panel-heading">
-              <h3>Requiere atención</h3>
-              <p>Alertas del período en curso.</p>
-            </div>
-            <div style={{ padding: "6px 20px 14px" }}>
-              {alertas.length === 0 ? (
-                <div className="empty-state">Sin alertas por ahora.</div>
-              ) : (
-                alertas.map((a) => (
-                  <Link
-                    href={a.href}
-                    key={a.titulo}
-                    style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 0", borderBottom: "1px solid #F1ECE8" }}
-                  >
-                    <span style={{ width: 10, height: 10, borderRadius: "50%", background: a.color, flex: "none" }} />
-                    <div style={{ flex: 1 }}>
-                      <strong style={{ display: "block", fontSize: 12 }}>{a.titulo}</strong>
-                      <small style={{ color: "#766E69", fontSize: 10 }}>{a.detalle}</small>
-                    </div>
-                    <b style={{ color: "#B4AAA3" }}>→</b>
-                  </Link>
-                ))
-              )}
-            </div>
-          </section>
-        )}
+        <section className="panel">
+          <div className="panel-heading">
+            <h3>Requiere atención</h3>
+            <p>Alertas del período en curso.</p>
+          </div>
+          <div style={{ padding: "6px 20px 14px" }}>
+            {alertas.length === 0 ? (
+              <div className="empty-state">Sin alertas por ahora.</div>
+            ) : (
+              alertas.map((a) => (
+                <Link
+                  href={a.href}
+                  key={a.titulo}
+                  style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 0", borderBottom: "1px solid #F1ECE8" }}
+                >
+                  <span style={{ width: 10, height: 10, borderRadius: "50%", background: a.color, flex: "none" }} />
+                  <div style={{ flex: 1 }}>
+                    <strong style={{ display: "block", fontSize: 12 }}>{a.titulo}</strong>
+                    <small style={{ color: "#766E69", fontSize: 10 }}>{a.detalle}</small>
+                  </div>
+                  <b style={{ color: "#B4AAA3" }}>→</b>
+                </Link>
+              ))
+            )}
+          </div>
+        </section>
       </div>
 
-      {/* La lista de saldos pendientes es solo para el administrador. */}
-      {!soloLectura && (
-        <section className="panel" style={{ marginBottom: 20 }}>
-          <div className="panel-toolbar">
-            <div>
-              <h3>Departamentos en mora</h3>
-              <p>
-                {expensasMes
-                  ? `${expensasMes.pagadas} de ${expensasMes.generadas} expensas de ${periodoTxt} pagadas. `
-                  : ""}
-                El detalle completo está en Pagos y mora.
-              </p>
-            </div>
-            <Link href="/pagos" className="btn btn-secondary"><FileIcon size={16} /> Ver saldos pendientes</Link>
+      <section className="panel" style={{ marginBottom: 20 }}>
+        <div className="panel-toolbar">
+          <div>
+            <h3>Departamentos en mora</h3>
+            <p>
+              {expensasMes
+                ? `${expensasMes.pagadas} de ${expensasMes.generadas} expensas de ${periodoTxt} pagadas. `
+                : ""}
+              El detalle completo está en Pagos y mora.
+            </p>
           </div>
-          {enMora === null ? (
-            <div className="empty-state">No disponible</div>
-          ) : enMora.length === 0 ? (
-            <div className="empty-state">No hay departamentos en mora.</div>
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Departamento</th><th>Responsable</th><th>Categoría</th><th>Expensas sin pagar</th>
-                    <th>Adeudado</th><th>Mora</th><th>Estado</th>
+          <Link href="/pagos" className="btn btn-secondary"><FileIcon size={16} /> Ver saldos pendientes</Link>
+        </div>
+        {enMora === null ? (
+          <div className="empty-state">No disponible</div>
+        ) : enMora.length === 0 ? (
+          <div className="empty-state">No hay departamentos en mora.</div>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Departamento</th><th>Responsable</th><th>Categoría</th><th>Expensas sin pagar</th>
+                  <th>Adeudado</th><th>Mora</th><th>Estado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {enMora.map((d) => (
+                  <tr key={d.numero}>
+                    <td><span className="tag">Dpto. {d.numero}</span></td>
+                    <td>{d.responsable}</td>
+                    <td>{d.categoria}</td>
+                    <td>{d.sinPagar}</td>
+                    <td>{bs(d.adeudado)}</td>
+                    <td>{bs(d.mora)}</td>
+                    <td>
+                      <span className="status" style={{ color: "#9F2727", background: "#FFE5E1" }}><i />En mora</span>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {enMora.map((d) => (
-                    <tr key={d.numero}>
-                      <td><span className="tag">Dpto. {d.numero}</span></td>
-                      <td>{d.responsable}</td>
-                      <td>{d.categoria}</td>
-                      <td>{d.sinPagar}</td>
-                      <td>{bs(d.adeudado)}</td>
-                      <td>{bs(d.mora)}</td>
-                      <td>
-                        <span className="status" style={{ color: "#9F2727", background: "#FFE5E1" }}><i />En mora</span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      )}
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       <section className="panel">
         <div className="panel-toolbar">
@@ -626,9 +538,7 @@ function Resumen({ soloLectura }: { soloLectura: boolean }) {
             <h3>Últimos ingresos y gastos</h3>
             <p>Los movimientos anulados se conservan en el historial.</p>
           </div>
-          {!soloLectura && (
-            <Link href="/ingresos-egresos" className="btn btn-secondary"><FileIcon size={16} /> Ver historial</Link>
-          )}
+          <Link href="/ingresos-egresos" className="btn btn-secondary"><FileIcon size={16} /> Ver historial</Link>
         </div>
         {ultimos === null ? (
           <div className="empty-state">No disponible</div>
@@ -664,43 +574,14 @@ function Resumen({ soloLectura }: { soloLectura: boolean }) {
 }
 
 // =====================================================================
-// Copropietario e inquilino: su estado de cuenta llega con la app de copropietarios.
-// No se les muestra información financiera de todo el edificio.
-// =====================================================================
-
-function SinVistaPropia() {
-  return (
-    <>
-      <div className="page-header">
-        <div>
-          <p className="eyebrow">FINANZAS</p>
-          <h1>Mis finanzas</h1>
-          <p>Aquí verás tu estado de cuenta, tus pagos y tus comprobantes.</p>
-        </div>
-      </div>
-      <div className="panel">
-        <div className="empty-state">Tu estado de cuenta estará disponible próximamente.</div>
-      </div>
-    </>
-  );
-}
-
-// =====================================================================
 // Página
 // =====================================================================
 
 export default function FinanzasPage() {
-  const [rol] = useState(readRol);
-
+  // Solo el administrador tiene /finanzas en su menú (el menú bloquea a los demás roles)
   return (
     <DashboardLayout active="finanzas">
-      {rol.startsWith("ADMIN") ? (
-        <Resumen soloLectura={false} />
-      ) : rol.startsWith("DIRECTORIO") ? (
-        <Resumen soloLectura />
-      ) : (
-        <SinVistaPropia />
-      )}
+      <Resumen />
     </DashboardLayout>
   );
 }

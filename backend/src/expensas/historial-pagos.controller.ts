@@ -7,7 +7,7 @@ import { HistorialPagosService } from './historial-pagos.service.js';
 /** Historial de pagos por usuario y por departamento (solo lectura). */
 @Controller('historial-pagos')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+@Roles('ADMINISTRADOR')
 export class HistorialPagosController {
   constructor(private readonly historial: HistorialPagosService) {}
 

@@ -33,13 +33,13 @@ export class CopropietariosController {
   }
 
   @Get()
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   listar() {
     return this.copropietariosService.listar();
   }
 
   @Get(':id')
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   buscarPorId(@Param('id') id: string) {
     return this.copropietariosService.buscarPorId(id);
   }

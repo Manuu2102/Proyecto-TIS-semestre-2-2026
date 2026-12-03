@@ -11,6 +11,7 @@ import { createClient } from '@supabase/supabase-js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SupabaseService } from '../supabase/supabase.service.js';
 import { MailService } from '../mail/mail.service.js';
+import { tieneRolSistema } from '../lib/roles-sistema.js';
 import { correoCodigoContrasena } from './correo-codigo.js';
 
 const PROPOSITO = 'cambio_contrasena';
@@ -85,6 +86,11 @@ export class AuthService {
 
     const roles = usuario.rol_usuario.map((ru) => ru.rol.nombre_rol);
 
+    // Solo administrador, copropietario e inquilino pueden entrar
+    if (!tieneRolSistema(roles)) {
+      throw new UnauthorizedException('Tu rol no tiene acceso al sistema');
+    }
+
     return {
       access_token: data.session.access_token,
       refresh_token: data.session.refresh_token,
@@ -92,6 +98,39 @@ export class AuthService {
         nombre: usuario.nombres,
         roles,
       },
+    };
+  }
+
+  /**
+   * Renueva la sesión con el refresh_token de Supabase. Solo si el usuario sigue activo
+   * y con uno de los roles del sistema; si no, tiene que volver a iniciar sesión.
+   */
+  async refrescarSesion(refreshToken: string) {
+    const cliente = createClient(
+      this.config.get<string>('SUPABASE_URL')!,
+      this.config.get<string>('SUPABASE_ANON_KEY')!,
+      { auth: { persistSession: false, autoRefreshToken: false } },
+    );
+    const { data, error } = await cliente.auth.refreshSession({ refresh_token: refreshToken });
+    if (error || !data.session || !data.user) {
+      throw new UnauthorizedException('La sesión expiró. Inicia sesión nuevamente.');
+    }
+
+    const usuario = await this.prisma.usuario.findUnique({
+      where: { id: data.user.id },
+      select: {
+        estatus: true,
+        rol_usuario: { select: { rol: { select: { nombre_rol: true } } } },
+      },
+    });
+    const roles = usuario?.rol_usuario.map((ru) => ru.rol.nombre_rol) ?? [];
+    if (!usuario || !usuario.estatus || !tieneRolSistema(roles)) {
+      throw new UnauthorizedException('Tu usuario ya no tiene acceso al sistema');
+    }
+
+    return {
+      access_token: data.session.access_token,
+      refresh_token: data.session.refresh_token,
     };
   }
 
@@ -141,7 +180,7 @@ export class AuthService {
     });
     const enviado = await this.mail.enviar(
       email,
-      correoCodigoContrasena(usuario?.nombres ?? 'copropietario', codigo, VIGENCIA_MIN),
+      correoCodigoContrasena(usuario?.nombres ?? 'usuario', codigo, VIGENCIA_MIN),
     );
     if (!enviado) {
       // Sin correo el código no sirve: se borra para que pueda pedir otro enseguida

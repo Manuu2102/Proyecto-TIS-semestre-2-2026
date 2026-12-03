@@ -1,10 +1,20 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ActualizarPermisosDto } from './dto/actualizar-permisos.dto.js';
+import { esRolSistema, normalizarRol, ROLES_SISTEMA } from '../lib/roles-sistema.js';
 
 @Injectable()
 export class RolesService {
   constructor(private prisma: PrismaService) {}
+
+  /** Roles con acceso al sistema, en el orden de ROLES_SISTEMA: [{ id, nombre }]. */
+  async listarRolesSistema() {
+    const roles = await this.prisma.rol.findMany({ select: { id: true, nombre_rol: true } });
+    return ROLES_SISTEMA.flatMap((nombre) => {
+      const rol = roles.find((r) => normalizarRol(r.nombre_rol) === nombre);
+      return rol ? [{ id: Number(rol.id), nombre }] : [];
+    });
+  }
 
   // 1. Obtener la matriz actual (ej. { "Administrador": ["Documentos"], ... })
   async obtenerMatriz() {
@@ -18,7 +28,8 @@ export class RolesService {
 
     const matriz: Record<string, string[]> = {};
 
-    for (const rol of roles) {
+    // Solo los roles con acceso al sistema
+    for (const rol of roles.filter((r) => esRolSistema(r.nombre_rol))) {
       matriz[rol.nombre_rol] = rol.rol_funcion.map((rf) => rf.funciones.nombre);
     }
 
@@ -33,7 +44,7 @@ export class RolesService {
         const rol = await tx.rol.findFirst({
           where: { nombre_rol: nombreRol },
         });
-        if (!rol) continue;
+        if (!rol || !esRolSistema(rol.nombre_rol)) continue;
 
         // Borrar los permisos actuales de ese rol
         await tx.rol_funcion.deleteMany({

@@ -105,7 +105,7 @@ export class ReportesService {
       id: `${tipo === 'Ingreso' ? 'I' : 'G'}-${m.id}`,
       tipo,
       fecha: isoDia(m.fecha),
-      categoria: m.categoria_movimiento.nombre,
+      categoria: m.categoria_movimiento?.nombre ?? 'Sin categoría',
       descripcion: m.descripcion ?? '',
       proveedor: m.proveedor ?? null,
       monto: m.monto.toNumber(),

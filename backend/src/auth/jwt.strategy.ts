@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { passportJwtSecret } from 'jwks-rsa';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { guardarUsuarioEnCache, usuarioEnCache } from './usuario-cache.js';
+import { tieneRolSistema } from '../lib/roles-sistema.js';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -53,10 +54,16 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('Usuario no encontrado o inactivo');
     }
 
+    const roles = usuario.rol_usuario.map((ru) => ru.rol.nombre_rol);
+    // Un token de un usuario sin rol con acceso (p. ej. un rol ya eliminado) no sirve
+    if (!tieneRolSistema(roles)) {
+      throw new UnauthorizedException('Tu rol no tiene acceso al sistema');
+    }
+
     const sesion = {
       id: usuario.id,
       nombres: usuario.nombres,
-      roles: usuario.rol_usuario.map((ru) => ru.rol.nombre_rol),
+      roles,
     };
     guardarUsuarioEnCache(sesion);
     return sesion;

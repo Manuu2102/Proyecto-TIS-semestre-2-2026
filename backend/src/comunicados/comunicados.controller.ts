@@ -10,7 +10,7 @@ import {
   ParseIntPipe 
 } from '@nestjs/common';
 import { ComunicadosService } from './comunicados.service.js';
-import { CrearComunicadoDto } from './dto/crear-comunicado.dto.js';
+import { ActualizarComunicadoDto, CrearComunicadoDto } from './dto/crear-comunicado.dto.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
@@ -44,10 +44,10 @@ export class ComunicadosController {
   @Roles('ADMINISTRADOR')
   actualizar(
     @Param('id', ParseIntPipe) id: number,
-    @Body() body: any,
+    @Body() dto: ActualizarComunicadoDto,
     @CurrentUser('id') adminId: string
   ) {
-    return this.comunicadosService.actualizar(BigInt(id), body, adminId);
+    return this.comunicadosService.actualizar(BigInt(id), dto, adminId);
   }
 
   @Delete(':id')

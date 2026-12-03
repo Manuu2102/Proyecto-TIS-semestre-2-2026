@@ -11,8 +11,6 @@ import {
 
 const roles = [
   "Administrador",
-  "Directorio",
-  "Consulta",
   "Copropietario",
   "Inquilino",
 ];
@@ -23,7 +21,6 @@ const perms = [
   "Documentos",
   "Finanzas",
   "Auditoría",
-  "Respaldos",
 ];
 
 const initial = {
@@ -33,10 +30,7 @@ const initial = {
     "Documentos",
     "Finanzas",
     "Auditoría",
-    "Respaldos",
   ],
-  Directorio: ["Copropietarios", "Departamentos", "Documentos", "Finanzas"],
-  Consulta: ["Copropietarios", "Departamentos", "Documentos"],
   Copropietario: ["Departamentos", "Documentos", "Finanzas"],
   Inquilino: ["Departamentos", "Documentos"],
 } as Record<string, string[]>;

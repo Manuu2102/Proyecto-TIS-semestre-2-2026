@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { SCRIPT_RESTAURAR_SESION } from "../../lib/sesion";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -23,6 +24,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
+      <head>
+        {/* "Recordarme": recupera la sesión guardada antes de que carguen las pantallas */}
+        <script dangerouslySetInnerHTML={{ __html: SCRIPT_RESTAURAR_SESION }} />
+      </head>
       <body className="min-h-full flex flex-col">{children}</body>
     </html>
   );

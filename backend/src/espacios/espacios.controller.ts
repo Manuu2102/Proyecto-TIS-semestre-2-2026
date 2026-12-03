@@ -29,7 +29,7 @@ export class EspaciosController {
 
   /** Parqueos y bauleras juntos, con el departamento asignado. */
   @Get()
-  @Roles('ADMINISTRADOR', 'CONSULTA', 'DIRECTORIO')
+  @Roles('ADMINISTRADOR')
   listar() {
     return this.espaciosService.listar();
   }

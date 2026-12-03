@@ -4,14 +4,14 @@ import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DashboardLayout } from "../../../components/DashboardLayout";
-import { api } from "../../../lib/api";
+import { api, apiArchivoUrl, apiDelete, apiPostForm } from "../../../lib/api";
 import { ESTADOS, bs, cargarDeudasApi, fechaLarga, nombrePeriodo, type Deuda } from "../../../lib/mi-cuenta";
 import {
-  BellIcon, BuildingIcon, CameraIcon, CheckIcon, CreditCardIcon, FileIcon,
+  BuildingIcon, CameraIcon, CheckIcon, FileIcon,
   HomeIcon, ShieldIcon, UsersIcon, WalletIcon, WrenchIcon,
 } from "../../../components/Icons";
 
-type Role = "ADMINISTRADOR" | "COPROPIETARIO" | "INQUILINO" | "DIRECTORIO" | "CONSULTA";
+type Role = "ADMINISTRADOR" | "COPROPIETARIO" | "INQUILINO";
 type IconType = React.ComponentType<{ size?: number }>;
 type Action = [string, string, string, IconType];
 
@@ -26,10 +26,9 @@ const adminActions: Action[] = [
   ["Pagos a empleados", "Sueldos, anticipos e historial", "/pagos-personal", WalletIcon], // NUEVA
   ["Expensas y finanzas", "Pagos, saldos y movimientos", "/finanzas", WalletIcon],
   ["Mantenimiento", "Solicitudes y tareas", "/mantenimiento", WrenchIcon],
-  ["Comunicados", "Avisos por WhatsApp y correo", "/comunicados", FileIcon], // NUEVA
+  ["Comunicados", "Avisos por correo electrónico", "/comunicados", FileIcon], // NUEVA
   ["Gestión documental", "Actas, reglamentos y archivos", "/documentos", FileIcon],
   ["Seguridad y auditoría", "Accesos y actividad", "/seguridad", ShieldIcon],
-  ["Nube y respaldos", "Copias y protección de datos", "/respaldo", ShieldIcon],
 ];
 
 // Cifras reales del edificio, leídas de la API
@@ -108,17 +107,10 @@ function useResumenEdificio() {
   return resumen;
 }
 
-function normalizeRole(value: string | null): Role {
+function normalizeRole(value: string | null): Role | null {
   const role = (value || "").toUpperCase();
-  if (["ADMINISTRADOR", "COPROPIETARIO", "INQUILINO", "DIRECTORIO", "CONSULTA"].includes(role)) return role as Role;
-  return "CONSULTA";
-}
-
-function readUnitPhotos(unit: string): string[] {
-  if (typeof window === "undefined") return [];
-  const saved = localStorage.getItem(`edificio_unit_photos_${unit}`);
-  if (!saved) return [];
-  try { return JSON.parse(saved); } catch { return []; }
+  if (["ADMINISTRADOR", "COPROPIETARIO", "INQUILINO"].includes(role)) return role as Role;
+  return null;
 }
 
 function Metric({ icon: Icon, label, value, note }: { icon: IconType; label: string; value: string; note: string }) {
@@ -151,7 +143,7 @@ function AdminDashboard({ name }: { name: string }) {
 }
 
 // =====================================================================
-// Mi departamento (copropietario)
+// Mi departamento (copropietario e inquilino; el inquilino no ve documentos)
 // =====================================================================
 
 type Espacio = { numero: number; piso: number; discapacitados?: boolean };
@@ -189,32 +181,87 @@ const fechaCortaLocal = (iso: string) =>
   new Date(iso).toLocaleDateString("es-BO", { day: "numeric", month: "short" });
 const espacios = (lista: Espacio[]) => (lista.length ? lista.map((e) => `N° ${e.numero}`).join(", ") : "—");
 
-// Fotos del departamento: por ahora se guardan solo en este navegador (no hay tabla en la BD)
-function FotosDepartamento({ clave, etiqueta }: { clave: string; etiqueta: string }) {
-  const [photos, setPhotos] = useState<string[]>(() => readUnitPhotos(clave));
+// Fotos del departamento (tabla departamento_foto). El copropietario sube y quita;
+// el inquilino solo las ve. Las imágenes se piden con el token y se muestran como blob.
+type FotoDepto = { id: string; url: string };
 
-  function addPhoto(event: ChangeEvent<HTMLInputElement>) {
+function FotosDepartamento({ idDepto, etiqueta, soloVer }: { idDepto: string; etiqueta: string; soloVer: boolean }) {
+  const [fotos, setFotos] = useState<FotoDepto[] | null>(null);
+  const [error, setError] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    let vivo = true;
+    let urls: string[] = [];
+    api<{ id: string }[]>(`/departamentos/${idDepto}/fotos`)
+      .then((lista) => Promise.all(lista.map(async (f) => ({ id: f.id, url: await apiArchivoUrl(`/departamentos/fotos/${f.id}`) }))))
+      .then((cargadas) => {
+        urls = cargadas.map((f) => f.url);
+        if (vivo) setFotos(cargadas);
+        else urls.forEach((u) => URL.revokeObjectURL(u));
+      })
+      .catch((e) => { if (vivo) setError(e instanceof Error ? e.message : "No se pudieron cargar las fotos."); });
+    return () => { vivo = false; urls.forEach((u) => URL.revokeObjectURL(u)); };
+  }, [idDepto, version]);
+
+  async function subir(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const next = [...photos, String(reader.result)];
-      setPhotos(next);
-      try { localStorage.setItem(`edificio_unit_photos_${clave}`, JSON.stringify(next)); } catch { /* sin espacio */ }
-    };
-    reader.readAsDataURL(file);
     event.target.value = "";
+    if (!file) return;
+    setError("");
+    setOcupado(true);
+    try {
+      const form = new FormData();
+      form.append("foto", file);
+      await apiPostForm(`/departamentos/${idDepto}/fotos`, form);
+      setVersion((v) => v + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo subir la foto.");
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function quitar(id: string) {
+    if (!confirm("¿Quitar esta foto del departamento?")) return;
+    setError("");
+    setOcupado(true);
+    try {
+      await apiDelete(`/departamentos/fotos/${id}`);
+      setVersion((v) => v + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo quitar la foto.");
+    } finally {
+      setOcupado(false);
+    }
   }
 
   return <>
-    <div style={{ display: "flex", justifyContent: "flex-end", padding: "0 18px" }}>
-      <label className="upload-photo-btn"><CameraIcon size={17}/> Subir foto<input type="file" accept="image/*" onChange={addPhoto}/></label>
+    {!soloVer && (
+      <div style={{ display: "flex", justifyContent: "flex-end", padding: "0 18px" }}>
+        <label className="upload-photo-btn" style={ocupado ? { opacity: 0.6, pointerEvents: "none" } : undefined}><CameraIcon size={17}/> {ocupado ? "Guardando…" : "Subir foto"}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={subir} disabled={ocupado}/></label>
+      </div>
+    )}
+    {error && <div className="alert alert-error" style={{ margin: "12px 18px 0" }}>{error}</div>}
+    <div className="owner-photo-grid">
+      {fotos === null
+        ? !error && <div className="photo-empty"><span>Cargando fotos…</span></div>
+        : fotos.length
+          ? fotos.map((foto, index) => (
+            <div key={foto.id} style={{ position: "relative" }}>
+              <img src={foto.url} alt={`Foto de ${etiqueta} ${index + 1}`} />
+              {!soloVer && (
+                <button type="button" className="btn btn-secondary" onClick={() => quitar(foto.id)} disabled={ocupado} style={{ position: "absolute", top: 8, right: 8, padding: "4px 8px", fontSize: 10 }}>Quitar</button>
+              )}
+            </div>
+          ))
+          : <div className="photo-empty"><CameraIcon size={26}/><strong>Aún no hay fotografías</strong><span>{soloVer ? "El copropietario todavía no subió fotos de esta unidad." : "Sube imágenes del departamento (PNG, JPG o WEBP, hasta 5 MB, máximo 10) para que el inquilino pueda conocerlo."}</span></div>}
     </div>
-    <div className="owner-photo-grid">{photos.length ? photos.map((photo, index) => <img key={`${photo.slice(-20)}-${index}`} src={photo} alt={`Foto de ${etiqueta} ${index + 1}`} />) : <div className="photo-empty"><CameraIcon size={26}/><strong>Aún no hay fotografías</strong><span>Sube imágenes del departamento para que el inquilino pueda conocerlo.</span></div>}</div>
   </>;
 }
 
-function OwnerDashboard({ name }: { name: string }) {
+function OwnerDashboard({ name, inquilino = false }: { name: string; inquilino?: boolean }) {
   const [datos, setDatos] = useState<MisDepartamentos | null>(null);
   const [deudas, setDeudas] = useState<Deuda[] | null>(null);
   const [documentos, setDocumentos] = useState<number | null>(null);
@@ -226,8 +273,8 @@ function OwnerDashboard({ name }: { name: string }) {
       .catch((e) => setError(e instanceof Error ? e.message : "No se pudo cargar tu departamento."));
     // Si alguna de estas falla, solo esa cifra queda sin dato
     cargarDeudasApi().then(setDeudas).catch(() => setDeudas(null));
-    contarDocumentosApi().then(setDocumentos).catch(() => setDocumentos(null));
-  }, []);
+    if (!inquilino) contarDocumentosApi().then(setDocumentos).catch(() => setDocumentos(null));
+  }, [inquilino]);
 
   const depto = datos?.departamentos[0] ?? null;
   const otros = (datos?.departamentos.length ?? 0) - 1;
@@ -238,7 +285,7 @@ function OwnerDashboard({ name }: { name: string }) {
 
   const notaDepto = depto
     ? `Piso ${depto.piso}${depto.tipo ? ` · Tipo ${depto.tipo}` : ""}${otros > 0 ? ` · y ${otros} más` : ""}`
-    : "Unidad de tu propiedad";
+    : inquilino ? "Unidad donde habitas" : "Unidad de tu propiedad";
   const notaExpensas = !deudas
     ? "Sin dato"
     : deudas.length === 0
@@ -248,19 +295,19 @@ function OwnerDashboard({ name }: { name: string }) {
         : `${deudas.length} pendiente${deudas.length > 1 ? "s" : ""}`;
 
   return <>
-    <div className="page-heading"><div><span className="eyebrow">COPROPIETARIO</span><h1>Mi espacio y mis finanzas</h1><p>Hola, {name.split(" ")[0]}. Aquí tienes la información exclusiva de tu propiedad.</p></div></div>
+    <div className="page-heading"><div><span className="eyebrow">{inquilino ? "INQUILINO" : "COPROPIETARIO"}</span><h1>Mi espacio y mis finanzas</h1><p>Hola, {name.split(" ")[0]}. Aquí tienes la información exclusiva de {inquilino ? "tu vivienda" : "tu propiedad"}.</p></div></div>
     {error && <div className="alert alert-error" style={{ marginBottom: 16 }}>{error}</div>}
-    <RoleHero eyebrow="MI PROPIEDAD" title={<>Tu departamento,<br/><span>a tu manera.</span></>} text={`Administra ${etiqueta}, comparte fotografías con tus ocupantes y controla tus obligaciones financieras.`} />
+    <RoleHero eyebrow={inquilino ? "MI VIVIENDA" : "MI PROPIEDAD"} title={<>Tu departamento,<br/><span>a tu manera.</span></>} text={`Administra ${etiqueta}, comparte fotografías con tus ocupantes y controla tus obligaciones financieras.`} />
     <div className="metric-grid">
       <Metric icon={BuildingIcon} label="Mi departamento" value={etiqueta} note={notaDepto}/>
       <Metric icon={WalletIcon} label="Expensas" value={deudas ? bs(deudaTotal) : "—"} note={notaExpensas}/>
       <Metric icon={ShieldIcon} label="Actividad" value={datos ? String(datos.actividad.eventos30Dias) : "…"} note="Eventos en los últimos 30 días"/>
-      <Metric icon={FileIcon} label="Documentos" value={documentos === null ? "—" : String(documentos)} note="Disponibles para ti"/>
+      {!inquilino && <Metric icon={FileIcon} label="Documentos" value={documentos === null ? "—" : String(documentos)} note="Disponibles para ti"/>}
     </div>
 
     <section className="owner-grid">
       <div className="panel owner-property-panel">
-        <div className="panel-heading"><div><h3>Mi departamento {depto ? depto.numero : ""}</h3><p>Las fotografías que subas aquí podrán ser visualizadas por el inquilino de esta unidad.</p></div></div>
+        <div className="panel-heading"><div><h3>Mi departamento {depto ? depto.numero : ""}</h3><p>{inquilino ? "Fotografías de la unidad subidas por el copropietario." : "Las fotografías que subas aquí podrán ser visualizadas por el inquilino de esta unidad."}</p></div></div>
         {depto && (
           <div className="role-list">
             <div><BuildingIcon size={18}/><span>Piso {depto.piso} · {depto.superficie_m2} m² · {depto.dormitorios} dormitorios · {depto.banos} baños{depto.amueblado ? " · Amueblado" : ""}</span><b>Código {depto.codigo}</b></div>
@@ -268,11 +315,11 @@ function OwnerDashboard({ name }: { name: string }) {
             <div><UsersIcon size={18}/><span>{depto.ocupantes.length ? depto.ocupantes.map((o) => `${o.nombre}${o.rol ? ` (${o.rol.toLowerCase()})` : ""}`).join(", ") : "Sin otros ocupantes"}</span><b>Ocupantes</b></div>
           </div>
         )}
-        {depto && <FotosDepartamento key={depto.numero} clave={`dpto-${depto.numero}`} etiqueta={etiqueta} />}
+        {depto && <FotosDepartamento key={depto.id} idDepto={depto.id} etiqueta={etiqueta} soloVer={inquilino} />}
         {datos && !depto && <div className="empty-state">No tienes un departamento asignado. Consulta con la administración.</div>}
       </div>
       <div className="panel">
-        <div className="panel-heading"><div><h3>Mis finanzas</h3><p>Resumen de tus obligaciones como copropietario.</p></div></div>
+        <div className="panel-heading"><div><h3>Mis finanzas</h3><p>Resumen de tus obligaciones como {inquilino ? "inquilino" : "copropietario"}.</p></div></div>
         <div className="finance-summary">
           <span className="eyebrow">{actual ? `EXPENSAS ${nombrePeriodo(actual.periodo).toUpperCase()}` : "EXPENSAS"}</span>
           <strong>{deudas ? bs(actual ? actual.total : 0) : "—"}</strong>
@@ -293,39 +340,16 @@ function OwnerDashboard({ name }: { name: string }) {
             : <div><ShieldIcon size={18}/><span>{datos ? "Sin actividad registrada" : "Cargando…"}</span><b>—</b></div>}
         </div>
       </div>
-      <div className="panel"><div className="panel-heading"><div><h3>Accesos de copropietario</h3><p>Funciones que puedes utilizar.</p></div></div><div className="quick-grid"><Link href="/mis-expensas" className="quick-action"><WalletIcon size={19}/><span>Expensas</span><b>→</b></Link><Link href="/mi-estado-cuenta" className="quick-action"><WalletIcon size={19}/><span>Estado de cuenta</span><b>→</b></Link><Link href="/mis-documentos" className="quick-action"><FileIcon size={19}/><span>Documentos del edificio</span><b>→</b></Link></div></div>
+      <div className="panel"><div className="panel-heading"><div><h3>Accesos de {inquilino ? "inquilino" : "copropietario"}</h3><p>Funciones que puedes utilizar.</p></div></div><div className="quick-grid"><Link href="/mis-expensas" className="quick-action"><WalletIcon size={19}/><span>Expensas</span><b>→</b></Link><Link href="/mi-estado-cuenta" className="quick-action"><WalletIcon size={19}/><span>Estado de cuenta</span><b>→</b></Link>{!inquilino && <Link href="/mis-documentos" className="quick-action"><FileIcon size={19}/><span>Documentos del edificio</span><b>→</b></Link>}</div></div>
     </section>
   </>;
 }
 
-function TenantDashboard({ name, unit }: { name: string; unit: string }) {
-  const [photos] = useState<string[]>(() => readUnitPhotos(unit));
-
-  return <>
-    <div className="page-heading"><div><span className="eyebrow">INQUILINO</span><h1>Mi hogar y mis pagos</h1><p>Hola, {name.split(" ")[0]}. Consulta aquí todo lo relacionado con tu vivienda.</p></div></div>
-    <RoleHero eyebrow="ESPACIO PERSONAL" title={<>Tu hogar,<br/><span>siempre a mano.</span></>} text={`Consulta tu departamento ${unit}, las fotografías compartidas por el propietario, tus vouchers y tus pagos.`} icon={HomeIcon} />
-    <div className="metric-grid"><Metric icon={HomeIcon} label="Mi departamento" value={unit} note="Unidad donde habitas"/><Metric icon={WalletIcon} label="Saldo pendiente" value="Bs. 320" note="Vence el 10/09/2026"/><Metric icon={CreditCardIcon} label="Vouchers" value="3" note="Comprobantes registrados"/><Metric icon={WrenchIcon} label="Solicitudes" value="2" note="En seguimiento"/></div>
-
-    <section className="tenant-grid">
-      <div className="panel tenant-home-panel"><div className="panel-heading"><div><h3>Mi departamento {unit}</h3><p>Fotografías compartidas por el copropietario.</p></div></div><div className="tenant-photo-grid">{photos.length ? photos.map((photo, index) => <img key={`${photo.slice(-20)}-${index}`} src={photo} alt={`Fotografía del departamento ${index + 1}`} />) : <div className="photo-empty"><HomeIcon size={27}/><strong>El propietario todavía no ha compartido fotos</strong><span>Cuando las suba, aparecerán aquí.</span></div>}</div></div>
-      <div className="panel tenant-payment-panel"><div className="panel-heading"><div><h3>Pagos y vouchers</h3><p>Consulta y registra tus pagos de expensas.</p></div></div><div className="payment-card"><span className="eyebrow">SALDO PENDIENTE</span><strong>Bs. 320,00</strong><span className="status status-warning"><i/> Pendiente</span><Link href="/finanzas" className="btn btn-primary"><CreditCardIcon size={17}/> Ver cómo pagar</Link></div><div className="voucher-mini"><div><CheckIcon size={17}/><span>Expensas agosto 2026<small>Voucher aprobado · Bs. 1.280</small></span></div><Link href="/finanzas">Ver vouchers →</Link></div></div>
-    </section>
-
-    <section className="dashboard-bottom"><div className="panel"><div className="panel-heading"><div><h3>Lo que puedes hacer</h3><p>Acciones disponibles para tu rol de inquilino.</p></div></div><div className="quick-grid"><Link href="/finanzas" className="quick-action"><WalletIcon size={19}/><span>Pagar expensas</span><b>→</b></Link><Link href="/finanzas" className="quick-action"><CreditCardIcon size={19}/><span>Mis vouchers</span><b>→</b></Link><Link href="/mantenimiento" className="quick-action"><WrenchIcon size={19}/><span>Solicitar mantenimiento</span><b>→</b></Link><Link href="/documentos" className="quick-action"><FileIcon size={19}/><span>Mis documentos</span><b>→</b></Link></div></div><div className="panel"><div className="panel-heading"><div><h3>Información para residentes</h3><p>Avisos relevantes para tu vivienda.</p></div></div><div className="role-list"><div><BellIcon size={18}/><span>Mantenimiento programado del edificio</span><b>12/09</b></div><div><FileIcon size={18}/><span>Nuevo comunicado disponible</span><b>Nuevo</b></div><div><ShieldIcon size={18}/><span>Tu sesión está protegida</span><b>OK</b></div></div></div></section>
-  </>;
+function SinAcceso() {
+  return <div className="panel"><div className="empty-state">Tu rol no tiene acceso al sistema. Consulta con la administración.</div></div>;
 }
 
-function GenericDashboard({ role, name }: { role: Role; name: string }) {
-  const labels: Record<string, [string, string]> = {
-    DIRECTORIO: ["Panel del directorio", "Supervisa la gestión y las decisiones de la comunidad."],
-    CONSULTA: ["Panel de consulta", "Consulta únicamente la información autorizada del edificio."],
-  };
-  const [title, subtitle] = labels[role] || ["Panel", "Información del edificio."];
-  const r = useResumenEdificio();
-  return <><div className="page-heading"><div><span className="eyebrow">{role}</span><h1>{title}</h1><p>{subtitle}</p></div></div><RoleHero eyebrow="RESUMEN" title={<>Hola, {name.split(" ")[0]} <span>👋</span></>} text={subtitle} /><div className="metric-grid"><Metric icon={BuildingIcon} label="Departamentos" value={mostrar(r.departamentos)} note="Unidades registradas"/><Metric icon={FileIcon} label="Documentos" value={mostrar(r.documentos)} note="Disponibles"/><Metric icon={UsersIcon} label="Copropietarios" value={mostrar(r.copropietarios)} note="Registros activos"/><Metric icon={ShieldIcon} label="Estado" value="Activo" note="Operación normal"/></div></>;
-}
-
-type DashboardSession = { role: Role; name: string; unit: string };
+type DashboardSession = { role: Role | null; name: string };
 
 function readDashboardSession(): DashboardSession | null {
   if (typeof window === "undefined") return null;
@@ -334,7 +358,6 @@ function readDashboardSession(): DashboardSession | null {
   return {
     role: normalizeRole(sessionStorage.getItem("rolUsuario")),
     name: sessionStorage.getItem("nombreUsuario") || "Usuario",
-    unit: sessionStorage.getItem("departamentoUsuario") || "Sin unidad",
   };
 }
 
@@ -348,11 +371,11 @@ export default function DashboardPage() {
 
   const content = useMemo(() => {
     if (!session) return null;
-    const { role, name, unit } = session;
+    const { role, name } = session;
     if (role === "ADMINISTRADOR") return <AdminDashboard name={name} />;
     if (role === "COPROPIETARIO") return <OwnerDashboard name={name} />;
-    if (role === "INQUILINO") return <TenantDashboard name={name} unit={unit} key={unit} />;
-    return <GenericDashboard role={role} name={name} />;
+    if (role === "INQUILINO") return <OwnerDashboard name={name} inquilino />;
+    return <SinAcceso />;
   }, [session]);
 
   if (!session) return <div className="auth-loading">Cargando tu panel…</div>;

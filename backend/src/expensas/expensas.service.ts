@@ -16,7 +16,10 @@ import { calcularMora, type ReglaMora } from './mora.js';
 import { deudasQueCubre } from './saldo.js';
 import { desdeLaPaz, enLaPaz, horaDesdeTexto, horaTexto, momentoLaPaz } from './hora-la-paz.js';
 import { ahora as relojAhora } from './reloj.js';
-import { auditarInserciones, usuarioEnTransaccion } from '../lib/auditoria.js';
+import { auditarInserciones, registrarAuditoria, usuarioEnTransaccion } from '../lib/auditoria.js';
+import { CajaService } from '../caja/caja.service.js';
+import { aFecha, hoyISO } from '../lib/formato.js';
+import { conContexto, registrarFlujoEnTx, type DatosRegistro, type Metodo } from '../lib/flujo-fondos.js';
 
 // Foto de comprobante enviada y esperando al admin: no vence ni suma mora
 // (aplicarVencimientos y consumirFondos solo miran pendientes y vencidas)
@@ -102,6 +105,14 @@ const vencimientosDelMes = (mes: Date) => ({
 const mesCubierto = (vencimiento: Date) => sumarMeses(enLaPaz(vencimiento), -1);
 const periodoDe = (vencimiento: Date) => mesCubierto(vencimiento).toISOString().slice(0, 7);
 
+/** Método del pago de una expensa → método de un ingreso (efectivo, transferencia o depósito). */
+const metodoDeIngreso = (metodo: string | null | undefined): Metodo => {
+  const m = (metodo ?? '').toLowerCase();
+  if (m.includes('dep')) return 'deposito';
+  if (m.includes('qr') || m.includes('transf')) return 'transferencia';
+  return 'efectivo';
+};
+
 // Método de un pago para mostrar al copropietario. Sin usuario = lo pagaron los fondos.
 const metodoTexto = (factura: { metodo: string | null; id_usuario: string | null } | undefined) => {
   if (!factura) return '-';
@@ -184,7 +195,53 @@ const moraDe = (deuda: DeudaCobro, regla: ReglaMora, ahora: Date) =>
 export class ExpensasService {
   private readonly logger = new Logger(ExpensasService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly caja: CajaService,
+  ) {}
+
+  /**
+   * Todo dinero que entra por expensas queda como un ingreso con su movimiento de caja
+   * (ENTRADA), en la misma transacción que el pago: se ve en Ingresos y egresos y en Caja.
+   * Si la caja no está abierta, el pago no se registra.
+   */
+  private async registrarCobroEnCaja(
+    tx: Prisma.TransactionClient,
+    d: { monto: Prisma.Decimal; metodo?: string | null; idDepartamento: bigint; detalle: string; idUsuario: string },
+  ) {
+    const departamento = await tx.departamento.findUnique({
+      where: { id: d.idDepartamento },
+      select: { numero: true },
+    });
+    const datos: DatosRegistro = {
+      fecha: hoyISO(),
+      monto: d.monto,
+      descripcion: `${d.detalle} - Dpto. ${departamento?.numero ?? d.idDepartamento}`.slice(0, 255),
+      proveedor: null,
+      metodo: metodoDeIngreso(d.metodo),
+    };
+    const ingreso = await tx.ingreso.create({
+      data: {
+        fecha: aFecha(datos.fecha),
+        monto: datos.monto,
+        descripcion: datos.descripcion,
+        metodo: datos.metodo,
+        id_usuario: d.idUsuario,
+      },
+    });
+    try {
+      await registrarFlujoEnTx(tx, this.caja, { tipo: 'ingreso', id: ingreso.id, datos, idUsuario: d.idUsuario });
+    } catch (e) {
+      conContexto(e, 'El pago no pudo registrarse en caja');
+    }
+    await registrarAuditoria(tx, {
+      tabla: 'ingreso',
+      registroId: ingreso.id,
+      accion: 'CREAR',
+      despues: ingreso,
+      usuarioId: d.idUsuario,
+    });
+  }
 
   private async reglaMora(db: Prisma.TransactionClient = this.prisma) {
     try {
@@ -534,7 +591,7 @@ export class ExpensasService {
   async pagar(idPago: number, dto: PagarExpensaDto, idUsuario: string) {
     const pago = await this.prisma.pago_expensa.findUnique({
       where: { id: BigInt(idPago) },
-      select: { id: true, id_estado: true, ...SELECT_COBRO },
+      select: { id: true, id_estado: true, id_departamento: true, ...SELECT_COBRO },
     });
     if (!pago) throw new NotFoundException('Deuda no encontrada');
     if (pago.id_estado === ESTADO_PAGADA) {
@@ -567,7 +624,7 @@ export class ExpensasService {
         throw new ConflictException('Esta deuda ya está pagada o tiene un comprobante en revisión');
       }
 
-      return tx.factura_pago_expensa.create({
+      const nueva = await tx.factura_pago_expensa.create({
         data: {
           id_usuario: idUsuario,
           id_pago_expensa: pago.id,
@@ -578,6 +635,14 @@ export class ExpensasService {
           referencia: dto.referencia,
         },
       });
+      await this.registrarCobroEnCaja(tx, {
+        monto,
+        metodo: dto.metodo,
+        idDepartamento: pago.id_departamento,
+        detalle: `Pago de expensa ${periodoDe(pago.fecha_vencimiento)} (factura #${nueva.id})`,
+        idUsuario,
+      });
+      return nueva;
     });
 
     return serialize(factura);
@@ -597,7 +662,7 @@ export class ExpensasService {
   ) {
     const pago = await tx.pago_expensa.findUnique({
       where: { id: idPago },
-      select: { id: true, ...SELECT_COBRO },
+      select: { id: true, id_departamento: true, ...SELECT_COBRO },
     });
     if (!pago) throw new NotFoundException('Deuda no encontrada');
 
@@ -608,7 +673,7 @@ export class ExpensasService {
     });
     if (count === 0) throw new ConflictException('La deuda ya no está en revisión');
 
-    return tx.factura_pago_expensa.create({
+    const factura = await tx.factura_pago_expensa.create({
       data: {
         id_usuario: idUsuario,
         id_pago_expensa: pago.id,
@@ -619,6 +684,14 @@ export class ExpensasService {
         referencia: `Petición #${idPeticion}`,
       },
     });
+    await this.registrarCobroEnCaja(tx, {
+      monto: factura.monto,
+      metodo: 'QR',
+      idDepartamento: pago.id_departamento,
+      detalle: `Pago de expensa ${periodoDe(pago.fecha_vencimiento)} por QR (factura #${factura.id})`,
+      idUsuario,
+    });
+    return factura;
   }
 
   /**
@@ -919,6 +992,14 @@ export class ExpensasService {
             referencia: dto.referencia,
             id_usuario: idUsuario,
           },
+        });
+        // El dinero entra a caja al depositarse; al consumirse en deudas ya no se vuelve a sumar
+        await this.registrarCobroEnCaja(tx, {
+          monto: new Prisma.Decimal(dto.monto.toFixed(2)),
+          metodo: dto.metodo,
+          idDepartamento: departamento.id,
+          detalle: 'Anticipo / saldo a favor para expensas',
+          idUsuario,
         });
         await this.consumirFondos(tx, [departamento.id]);
       },
