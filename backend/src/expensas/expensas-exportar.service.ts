@@ -211,6 +211,78 @@ export class ExpensasExportarService {
   }
 
   // =====================================================================
+  // Lista de morosos (pantalla Pagos y mora)
+  // =====================================================================
+
+  /**
+   * PDF de los departamentos con al menos una expensa vencida sin pagar, de mayor a
+   * menor deuda. Es la misma lista que muestra la ventana "Lista de morosos".
+   */
+  async exportarMorosos(idUsuario: string): Promise<Archivo> {
+    const resumen = await this.expensas.resumenPagos();
+
+    const morosos = resumen.departamentos
+      .map((d) => {
+        const vencidas = resumen.deudas
+          .filter((x) => x.departamento === d.numero && x.vencida && x.monto + x.mora > 0)
+          .sort((a, b) => a.periodo.localeCompare(b.periodo));
+        const adeudado = r2(vencidas.reduce((s, x) => s + x.monto, 0));
+        const mora = r2(vencidas.reduce((s, x) => s + x.mora, 0));
+        return {
+          numero: d.numero,
+          responsable: d.responsable,
+          categoria: d.categoria,
+          // "2026-03" → "03/2026", corto para que quepa en la columna
+          meses: vencidas.map((x) => x.periodo.split('-').reverse().join('/')),
+          adeudado,
+          mora,
+          total: r2(adeudado + mora),
+        };
+      })
+      .filter((m) => m.meses.length > 0)
+      .sort((a, b) => b.total - a.total || a.numero - b.numero);
+
+    if (morosos.length === 0) throw new BadRequestException('No hay departamentos en mora.');
+
+    const { edificio, emisor, emitido } = await datosEmision(this.prisma, idUsuario);
+    const suma = (campo: 'adeudado' | 'mora' | 'total') => r2(morosos.reduce((s, x) => s + x[campo], 0));
+
+    // Suma de anchos + separadores = ANCHO_TABLA
+    const anchos = [6, 25, 4, 8, 25, 12, 12, 13];
+    const derecha = [3, 5, 6, 7];
+    const lineas: LineaPdf[] = [
+      { texto: edificio, estilo: 'titulo' },
+      { texto: 'Lista de morosos', estilo: 'subtitulo' },
+      { texto: `Regla de mora vigente: ${await this.textoRegla()}` },
+      { texto: `Emitido por: ${emisor}   ·   Fecha y hora de emisión: ${emitido}` },
+      { texto: '' },
+      { texto: `Departamentos en mora: ${morosos.length}` },
+      { texto: `Total adeudado: ${bs(suma('adeudado'))}` },
+      { texto: `Mora acumulada: ${bs(suma('mora'))}` },
+      { texto: `Monto total: ${bs(suma('total'))}`, estilo: 'subtitulo' },
+      { texto: '' },
+      {
+        texto: filaTabla(['Dpto.', 'Responsable', 'Cat.', 'Vencidas', 'Meses', 'Adeudado', 'Mora', 'Total'], anchos, derecha),
+        estilo: 'tabla-encabezado',
+      },
+      { texto: '-'.repeat(ANCHO_TABLA), estilo: 'tabla' },
+      ...morosos.map((x) => ({
+        texto: filaTabla(
+          [x.numero, x.responsable, x.categoria, x.meses.length, x.meses.join(', '), bs(x.adeudado), bs(x.mora), bs(x.total)],
+          anchos,
+          derecha,
+        ),
+        estilo: 'tabla' as const,
+      })),
+    ];
+    return {
+      contenido: generarPdf(lineas),
+      nombre: `lista-morosos-${hoyISO()}.pdf`,
+      tipo: 'application/pdf',
+    };
+  }
+
+  // =====================================================================
   // Estado de cuenta de un departamento
   // =====================================================================
 
