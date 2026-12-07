@@ -140,6 +140,13 @@ export class ExpensasController {
   async exportarSaldos(@Query() q: ExportarSaldosDto, @CurrentUser('id') idUsuario: string) {
     return descarga(await this.exportar.exportarSaldos(q, idUsuario));
   }
+
+  /** Lista de morosos en PDF (departamentos con expensas vencidas sin pagar). */
+  @Get('pagos/morosos/exportar')
+  @Roles('ADMINISTRADOR')
+  async exportarMorosos(@CurrentUser('id') idUsuario: string) {
+    return descarga(await this.exportar.exportarMorosos(idUsuario));
+  }
   /** Añade extras a la deuda del mes actual o del siguiente de departamentos específicos. */
   @Post('extras')
   crearExtras(@Body() dto: CrearExtrasDto, @CurrentUser('id') idUsuario: string) {

@@ -194,6 +194,15 @@ function descargar(nombre: string, contenido: string, tipo: string) {
   }, 1000);
 }
 
+// Para meter texto del usuario (nombres) en el HTML que se imprime
+function escapar(texto: string) {
+  return texto
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function imprimirHtml(titulo: string, cuerpo: string) {
   const ventana = window.open("", "_blank", "width=900,height=700");
 
@@ -631,6 +640,9 @@ export default function PagosPage() {
   const [antMonto, setAntMonto] = useState("");
   const [guardandoAnt, setGuardandoAnt] = useState(false);
   const [errorAnt, setErrorAnt] = useState("");
+
+  // Lista de morosos
+  const [morososOpen, setMorososOpen] = useState(false);
 
   // Datos derivados
   const pendientesDe = (numero: number) =>
@@ -1119,6 +1131,87 @@ export default function PagosPage() {
     );
   }
 
+  // Morosos: departamentos con al menos una expensa vencida sin pagar.
+  // No depende de los filtros de la tabla: siempre es la lista completa.
+  const morosos = departamentos
+    .map((depto) => {
+      const vencidas = pendientesDe(depto.numero).filter((e) => e.vencida);
+      const adeudado = r2(vencidas.reduce((s, e) => s + e.montoRestante, 0));
+      const mora = r2(vencidas.reduce((s, e) => s + e.moraRestante, 0));
+      return {
+        depto,
+        periodos: vencidas.map((e) => nombrePeriodo(e.periodo)),
+        adeudado,
+        mora,
+        total: r2(adeudado + mora),
+      };
+    })
+    .filter((m) => m.periodos.length > 0)
+    .sort((a, b) => b.total - a.total || a.depto.numero - b.depto.numero);
+
+  const totalMorosos = {
+    adeudado: r2(morosos.reduce((s, m) => s + m.adeudado, 0)),
+    mora: r2(morosos.reduce((s, m) => s + m.mora, 0)),
+    total: r2(morosos.reduce((s, m) => s + m.total, 0)),
+  };
+
+  const [descargandoMorosos, setDescargandoMorosos] = useState(false);
+
+  // BACKEND: GET /expensas/pagos/morosos/exportar
+  async function descargarMorososPdf() {
+    if (descargandoMorosos) return;
+    setDescargandoMorosos(true);
+    try {
+      await apiDescargar(
+        "/expensas/pagos/morosos/exportar",
+        `lista-morosos-${hoyISO()}.pdf`
+      );
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "No se pudo descargar el PDF. Intenta nuevamente.");
+    } finally {
+      setDescargandoMorosos(false);
+    }
+  }
+
+  function imprimirMorosos() {
+    const fecha = ahora();
+    const filas = morosos
+      .map(
+        (m, i) => `<tr>
+          <td>${i + 1}</td>
+          <td>Dpto. ${m.depto.numero}</td>
+          <td>${escapar(m.depto.responsable || "—")}</td>
+          <td>${m.depto.categoria}</td>
+          <td>${m.periodos.length} (${m.periodos.join(", ")})</td>
+          <td style="text-align:right">${bs(m.adeudado)}</td>
+          <td style="text-align:right">${bs(m.mora)}</td>
+          <td style="text-align:right"><b>${bs(m.total)}</b></td>
+        </tr>`
+      )
+      .join("");
+
+    imprimirHtml(
+      "Lista de morosos",
+      `<h2>Lista de morosos</h2>
+      <p>Emitido el ${fechaCorta(hoyISO())} a las ${fecha.toLocaleTimeString("es-BO", { hour: "2-digit", minute: "2-digit" })} por ${escapar(readNombre())}</p>
+      <p>Departamentos en mora: <b>${morosos.length}</b> · Regla vigente: ${textoRegla(regla)}</p>
+      <br/>
+      <table>
+        <thead><tr>
+          <th>#</th><th>Departamento</th><th>Responsable</th><th>Cat.</th>
+          <th>Expensas vencidas</th><th>Adeudado</th><th>Mora</th><th>Total</th>
+        </tr></thead>
+        <tbody>${filas}</tbody>
+        <tfoot><tr>
+          <th colspan="5">Total</th>
+          <th style="text-align:right">${bs(totalMorosos.adeudado)}</th>
+          <th style="text-align:right">${bs(totalMorosos.mora)}</th>
+          <th style="text-align:right">${bs(totalMorosos.total)}</th>
+        </tr></tfoot>
+      </table>`
+    );
+  }
+
   function descargarRecibo(reciboActual: Recibo) {
     descargar(
       `recibo-dpto-${reciboActual.departamento}.txt`,
@@ -1161,6 +1254,13 @@ export default function PagosPage() {
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button
+            className="btn btn-secondary"
+            onClick={() => setMorososOpen(true)}
+          >
+            <FileIcon size={16} /> Lista de morosos
+          </button>
+
           <button
             className="btn btn-secondary"
             onClick={abrirRegla}
@@ -2142,6 +2242,97 @@ export default function PagosPage() {
               {guardandoAnt
                 ? "Guardando…"
                 : "Registrar pago anticipado"}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* ======================================================
+          MODAL: LISTA DE MOROSOS
+          ====================================================== */}
+      <Modal
+        open={morososOpen}
+        title="Lista de morosos"
+        eyebrow="MORA"
+        size="lg"
+        onClose={() => setMorososOpen(false)}
+      >
+        <div className="modal-form">
+          <p style={{ fontSize: 12, color: "#766E69", margin: "0 0 12px" }}>
+            Departamentos con al menos una expensa vencida sin pagar, de mayor
+            a menor deuda. No se aplican los filtros de la tabla.
+          </p>
+
+          {morosos.length === 0 ? (
+            <div className="empty-state">
+              No hay departamentos en mora.
+            </div>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Departamento</th>
+                    <th>Responsable</th>
+                    <th>Cat.</th>
+                    <th>Expensas vencidas</th>
+                    <th>Adeudado</th>
+                    <th>Mora</th>
+                    <th>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {morosos.map((m) => (
+                    <tr key={m.depto.id}>
+                      <td>Dpto. {m.depto.numero}</td>
+                      <td>{m.depto.responsable || "—"}</td>
+                      <td>{m.depto.categoria}</td>
+                      <td title={m.periodos.join(", ")}>
+                        {m.periodos.length}
+                        <small style={{ display: "block", color: "#766E69" }}>
+                          {m.periodos.join(", ")}
+                        </small>
+                      </td>
+                      <td>{bs(m.adeudado)}</td>
+                      <td style={{ color: "#9F2727" }}>{bs(m.mora)}</td>
+                      <td><strong>{bs(m.total)}</strong></td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td colSpan={4}><strong>Total ({morosos.length} departamentos)</strong></td>
+                    <td><strong>{bs(totalMorosos.adeudado)}</strong></td>
+                    <td><strong>{bs(totalMorosos.mora)}</strong></td>
+                    <td><strong>{bs(totalMorosos.total)}</strong></td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+
+          <div className="modal-actions">
+            <button
+              className="btn btn-secondary"
+              onClick={() => setMorososOpen(false)}
+            >
+              Cerrar
+            </button>
+
+            <button
+              className="btn btn-secondary"
+              disabled={morosos.length === 0 || descargandoMorosos}
+              onClick={descargarMorososPdf}
+            >
+              <FileIcon size={16} /> {descargandoMorosos ? "Descargando…" : "Descargar PDF"}
+            </button>
+
+            <button
+              className="btn btn-primary"
+              disabled={morosos.length === 0}
+              onClick={imprimirMorosos}
+            >
+              <FileIcon size={16} /> Imprimir lista
             </button>
           </div>
         </div>
