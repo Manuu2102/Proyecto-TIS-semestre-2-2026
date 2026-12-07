@@ -2,7 +2,7 @@ import type { CapacitorConfig } from "@capacitor/cli";
 
 /**
  * Empaqueta el build estático (out/) como app Android.
- * Generar: BUILD_APK=true + NEXT_PUBLIC_API_URL=<url del backend> → pnpm build → npx cap sync android
+ * Generar: npm run build:apk (usa el backend desplegado http://20.80.34.77:3001; ver scripts/build-apk.mjs)
  */
 const config: CapacitorConfig = {
   appId: "com.edificio.central",
