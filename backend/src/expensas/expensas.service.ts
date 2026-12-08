@@ -13,7 +13,7 @@ import { ActualizarTarifaDto } from './dto/actualizar-tarifa.dto.js';
 import { DepositarFondosDto } from './dto/depositar-fondos.dto.js';
 import { ReglaMoraDto } from './dto/regla-mora.dto.js';
 import { calcularMora, type ReglaMora } from './mora.js';
-import { deudasQueCubre } from './saldo.js';
+import { deudasQueCubre, repartoConSaldo } from './saldo.js';
 import { desdeLaPaz, enLaPaz, horaDesdeTexto, horaTexto, momentoLaPaz } from './hora-la-paz.js';
 import { ahora as relojAhora } from './reloj.js';
 import { auditarInserciones, registrarAuditoria, usuarioEnTransaccion } from '../lib/auditoria.js';
@@ -584,8 +584,39 @@ export class ExpensasService {
   }
 
   /**
+   * Usa el saldo a favor del departamento en una deuda que se cobra a mano: registra el
+   * consumo (ligado a la factura) y devuelve lo que falta cobrar. La factura y la caja
+   * llevan solo lo cobrado ahora: lo del saldo ya entró a caja y figura como anticipo.
+   */
+  private async repartoDeCobro(tx: Prisma.TransactionClient, idDepartamento: bigint, total: Prisma.Decimal) {
+    return repartoConSaldo(await this.saldoFondos(tx, idDepartamento), total);
+  }
+
+  private async consumirSaldoEnFactura(
+    tx: Prisma.TransactionClient,
+    d: { idDepartamento: bigint; idFactura: bigint; monto: Prisma.Decimal; fecha: Date },
+  ) {
+    if (!d.monto.gt(0)) return;
+    await tx.movimiento_fondo.create({
+      data: {
+        id_departamento: d.idDepartamento,
+        tipo: 'consumo',
+        monto: d.monto,
+        fecha: d.fecha,
+        id_factura: d.idFactura,
+      },
+    });
+  }
+
+  /** Texto para caja cuando parte de la deuda se pagó con saldo a favor. */
+  private static notaSaldo(conSaldo: Prisma.Decimal) {
+    return conSaldo.gt(0) ? ` (Bs. ${conSaldo.toFixed(2)} con saldo a favor)` : '';
+  }
+
+  /**
    * Paga una deuda completa: crea la factura y la pasa a estado "pagada".
-   * No hay pagos parciales: el monto recibido debe ser el total (expensa + extras + mora).
+   * No hay pagos parciales: entre el saldo a favor del departamento y lo que se cobra
+   * debe cubrirse el total (expensa + extras + mora). Con deuda 400 y 200 a favor se cobran 200.
    * La mora se calcula en el momento del pago: no depende de que el cron ya haya pasado.
    */
   async pagar(idPago: number, dto: PagarExpensaDto, idUsuario: string) {
@@ -604,17 +635,23 @@ export class ExpensasService {
     }
 
     const mora = moraDe(pago, await this.reglaMora(), relojAhora());
-    const monto = montoSinMora(pago).plus(mora);
-    if (dto.monto !== undefined && !monto.equals(dto.monto.toFixed(2))) {
-      throw new BadRequestException(
-        `El pago debe cubrir el total de la deuda: Bs. ${monto.toFixed(2)}`,
-      );
-    }
+    const total = montoSinMora(pago).plus(mora);
     // La deuda vence el mes siguiente; el mes cubierto es el anterior
     const fechaCubierta = mesCubierto(pago.fecha_vencimiento);
 
     const factura = await this.prisma.$transaction(async (tx) => {
       await usuarioEnTransaccion(tx, idUsuario);
+      // El saldo se lee dentro de la transacción para usar el valor del momento del cobro
+      const { conSaldo, aCobrar } = await this.repartoDeCobro(tx, pago.id_departamento, total);
+      if (dto.monto !== undefined && !aCobrar.equals(dto.monto.toFixed(2))) {
+        throw new BadRequestException(
+          conSaldo.gt(0)
+            ? `El pago debe ser de Bs. ${aCobrar.toFixed(2)}: la deuda es de Bs. ${total.toFixed(2)} ` +
+                `y se usan Bs. ${conSaldo.toFixed(2)} de saldo a favor`
+            : `El pago debe cubrir el total de la deuda: Bs. ${total.toFixed(2)}`,
+        );
+      }
+
       // El filtro por estado evita doble pago si llegan dos requests a la vez
       const { count } = await tx.pago_expensa.updateMany({
         where: { id: pago.id, id_estado: { in: [ESTADO_PENDIENTE, ESTADO_VENCIDA] } },
@@ -630,18 +667,28 @@ export class ExpensasService {
           id_pago_expensa: pago.id,
           fecha_pago: dto.fecha ? new Date(dto.fecha) : hoyLaPaz(),
           fecha_cubierta: fechaCubierta,
-          monto,
+          monto: aCobrar,
           metodo: dto.metodo,
           referencia: dto.referencia,
         },
       });
-      await this.registrarCobroEnCaja(tx, {
-        monto,
-        metodo: dto.metodo,
+      await this.consumirSaldoEnFactura(tx, {
         idDepartamento: pago.id_departamento,
-        detalle: `Pago de expensa ${periodoDe(pago.fecha_vencimiento)} (factura #${nueva.id})`,
-        idUsuario,
+        idFactura: nueva.id,
+        monto: conSaldo,
+        fecha: nueva.fecha_pago,
       });
+      if (aCobrar.gt(0)) {
+        await this.registrarCobroEnCaja(tx, {
+          monto: aCobrar,
+          metodo: dto.metodo,
+          idDepartamento: pago.id_departamento,
+          detalle:
+            `Pago de expensa ${periodoDe(pago.fecha_vencimiento)} (factura #${nueva.id})` +
+            ExpensasService.notaSaldo(conSaldo),
+          idUsuario,
+        });
+      }
       return nueva;
     });
 
@@ -673,24 +720,40 @@ export class ExpensasService {
     });
     if (count === 0) throw new ConflictException('La deuda ya no está en revisión');
 
+    // El residente pagó por QR el total menos su saldo a favor (lo que le mostró la app)
+    const { conSaldo, aCobrar } = await this.repartoDeCobro(
+      tx,
+      pago.id_departamento,
+      montoSinMora(pago).plus(mora),
+    );
     const factura = await tx.factura_pago_expensa.create({
       data: {
         id_usuario: idUsuario,
         id_pago_expensa: pago.id,
         fecha_pago: fechaLaPaz(enviadaEn),
         fecha_cubierta: mesCubierto(pago.fecha_vencimiento),
-        monto: montoSinMora(pago).plus(mora),
+        monto: aCobrar,
         metodo: 'QR',
         referencia: `Petición #${idPeticion}`,
       },
     });
-    await this.registrarCobroEnCaja(tx, {
-      monto: factura.monto,
-      metodo: 'QR',
+    await this.consumirSaldoEnFactura(tx, {
       idDepartamento: pago.id_departamento,
-      detalle: `Pago de expensa ${periodoDe(pago.fecha_vencimiento)} por QR (factura #${factura.id})`,
-      idUsuario,
+      idFactura: factura.id,
+      monto: conSaldo,
+      fecha: factura.fecha_pago,
     });
+    if (aCobrar.gt(0)) {
+      await this.registrarCobroEnCaja(tx, {
+        monto: aCobrar,
+        metodo: 'QR',
+        idDepartamento: pago.id_departamento,
+        detalle:
+          `Pago de expensa ${periodoDe(pago.fecha_vencimiento)} por QR (factura #${factura.id})` +
+          ExpensasService.notaSaldo(conSaldo),
+        idUsuario,
+      });
+    }
     return factura;
   }
 

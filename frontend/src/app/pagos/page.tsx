@@ -320,6 +320,7 @@ function aplicar(expensa: Expensa, monto: number) {
 type PagoEntrada = {
   expensa: Expensa;
   monto: number;
+  saldoUsado: number; // parte de la deuda que paga el saldo a favor
   fecha: string;
   metodo: string;
   referencia: string;
@@ -327,7 +328,7 @@ type PagoEntrada = {
 };
 
 // BACKEND: POST /expensas/pagos/:id/pagar
-// Solo acepta el pago completo (monto + mora); si no, responde con error.
+// Monto = total (monto + mora) menos el saldo a favor que se usa; si no, responde con error.
 async function registrarPagoApi(pago: PagoEntrada) {
   const factura = await api<{ id: string }>(
     `/expensas/pagos/${pago.expensa.id}/pagar`,
@@ -342,7 +343,7 @@ async function registrarPagoApi(pago: PagoEntrada) {
     }
   );
 
-  const { aMora } = aplicar(pago.expensa, pago.monto);
+  const { aMora } = aplicar(pago.expensa, pago.monto + pago.saldoUsado);
   const ahoraMismo = ahora();
 
   const movimiento: Movimiento = {
@@ -855,9 +856,16 @@ export default function PagosPage() {
 
   const masAntigua = pendPago[0] ?? null;
 
-  const totalAPagar = masAntigua
+  const totalDeuda = masAntigua
     ? r2(masAntigua.montoRestante + masAntigua.moraRestante)
     : 0;
+
+  // El saldo a favor (pago anticipado) paga una parte: solo se cobra el resto
+  const saldoUsado = deptoPago
+    ? r2(Math.min(Math.max(aFavor[deptoPago.numero] ?? 0, 0), totalDeuda))
+    : 0;
+
+  const totalAPagar = r2(totalDeuda - saldoUsado);
 
   const montoNum = parseMonto(pagoMonto);
   const excesivo = montoNum !== null && montoNum > totalAPagar;
@@ -881,7 +889,7 @@ export default function PagosPage() {
 
   const aplicacion =
     masAntigua && montoNum !== null && !excesivo
-      ? aplicar(masAntigua, montoNum)
+      ? aplicar(masAntigua, montoNum + saldoUsado)
       : null;
 
   // Datos para anticipo
@@ -952,14 +960,13 @@ export default function PagosPage() {
       ? pendientesDe(Number(valor))
       : [];
 
-    setPagoMonto(
-      pendientes[0]
-        ? (
-            pendientes[0].montoRestante +
-            pendientes[0].moraRestante
-          ).toFixed(2)
-        : ""
-    );
+    // Se descuenta el saldo a favor del departamento (igual que totalAPagar)
+    const total = pendientes[0]
+      ? pendientes[0].montoRestante + pendientes[0].moraRestante
+      : 0;
+    const saldo = Math.min(Math.max(aFavor[Number(valor)] ?? 0, 0), total);
+
+    setPagoMonto(pendientes[0] ? (total - saldo).toFixed(2) : "");
   }
 
   function abrirPago(numero?: number) {
@@ -1015,6 +1022,7 @@ export default function PagosPage() {
       const respuesta = await registrarPagoApi({
         expensa,
         monto: montoNum,
+        saldoUsado,
         fecha: pagoFecha,
         // El admin ya no elige método ni referencia: se registra con el método del sistema
         metodo: METODOS[0],
@@ -1924,14 +1932,15 @@ export default function PagosPage() {
                 <div className="rp-resumen">
                   <div className="rp-total">
                     <span>Monto a pagar</span>
-                    <strong>
-                      {bs(masAntigua.montoRestante + masAntigua.moraRestante)}
-                    </strong>
+                    <strong>{bs(totalAPagar)}</strong>
                     <small>
                       Expensa {bs(masAntigua.montoRestante)}
                       {masAntigua.moraRestante > 0
                         ? ` + mora ${bs(masAntigua.moraRestante)}`
                         : " · sin mora"}
+                      {saldoUsado > 0
+                        ? ` − saldo a favor ${bs(saldoUsado)}`
+                        : ""}
                     </small>
                   </div>
 
@@ -1949,6 +1958,8 @@ export default function PagosPage() {
 
                 <p className="rp-nota">
                   Se paga el total de la expensa pendiente más antigua y se registra con la fecha de hoy.
+                {saldoUsado > 0 &&
+                  ` El saldo a favor del departamento cubre ${bs(saldoUsado)}: solo se cobra el resto.`}
                 </p>
 
                 {mensajeMonto && (
@@ -2026,6 +2037,13 @@ export default function PagosPage() {
                 <span>Monto pagado</span>
                 <strong>{bs(montoNum)}</strong>
               </div>
+
+              {saldoUsado > 0 && (
+                <div style={FILA}>
+                  <span>Saldo a favor usado</span>
+                  <strong>{bs(saldoUsado)}</strong>
+                </div>
+              )}
 
               <div style={FILA}>
                 <span>Mora incluida</span>
