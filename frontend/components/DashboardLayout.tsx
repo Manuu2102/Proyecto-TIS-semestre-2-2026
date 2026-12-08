@@ -107,7 +107,10 @@ export function DashboardLayout({ children, active }: { children: React.ReactNod
   const enNavegador = useSyncExternalStore(sinSuscripcion, () => true, () => false);
   const session = useMemo(() => (enNavegador ? readSession() : undefined), [enNavegador]);
   const [loggingOut, setLoggingOut] = useState(false);
-  const pathname = usePathname();
+  // En la APK (trailingSlash) la ruta llega como "/copropietarios/": sin la barra final
+  // coincide con los href del menú y no se manda a /dashboard por error.
+  const rutaActual = usePathname();
+  const pathname = rutaActual.length > 1 ? rutaActual.replace(/\/+$/, "") : rutaActual;
   const router = useRouter();
 
   const navSections = useMemo(() => sectionsForRole(session?.rol ?? ""), [session]);
